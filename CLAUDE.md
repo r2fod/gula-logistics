@@ -1,5 +1,5 @@
 # Gula Logística — CLAUDE.md
-> App en producción. Leer primero `CONTEXTO.md` (negocio), luego `PENDIENTES.md` (lo abierto) y `MEJORAS.md` (decisiones y lecciones).
+> App en producción. Leer primero `CONTEXTO.md` (negocio) y, de `PENDIENTES.md`, las secciones 🔴 y 🟡. `MEJORAS.md` (decisiones y lecciones, 49 KB) se lee por apartados: `rg -n '^## ' MEJORAS.md` y abre siempre el de lo que toques (dinero, planning, seguridad…); no lo leas entero.
 
 ## CORE
 - Idioma: SOLO español (código, comentarios, UI, commits). Hay comentarios viejos en inglés (auth): no reescribirlos solo por eso.
