@@ -13,6 +13,7 @@ describe('Tarjeta', () => {
     const t = screen.getByTestId('t');
     expect(t).toHaveTextContent('Hola');
     expect(t.className).toContain('rounded-3xl');
+    expect(t.className).toContain('gula-spotlight');
     expect(t.className).toContain('p-6');
   });
 

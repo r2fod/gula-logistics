@@ -15,10 +15,22 @@ const VARIANTES = {
 // Superficie base de la interfaz: fondo, borde y esquinas. El relleno, la
 // separación y las animaciones los pone quien la usa con `className`.
 // Props: variante ('panel' | 'recuadro' | 'suave' | 'lienzo'), as (etiqueta HTML,
-// por defecto div), className y el resto se pasa al elemento.
-export default function Tarjeta({ variante = 'recuadro', as: Etiqueta = 'div', className = '', children, ...resto }) {
+// por defecto div), spotlight (halo radial Awesome Design), className y el resto se pasa al elemento.
+export default function Tarjeta({ variante = 'recuadro', as: Etiqueta = 'div', spotlight = true, className = '', onPointerMove, children, ...resto }) {
+  const manejarPuntero = (e) => {
+    if (spotlight && e.currentTarget?.getBoundingClientRect) {
+      const b = e.currentTarget.getBoundingClientRect();
+      e.currentTarget.style.setProperty('--gula-mx', `${Math.round(e.clientX - b.left)}px`);
+      e.currentTarget.style.setProperty('--gula-my', `${Math.round(e.clientY - b.top)}px`);
+    }
+    if (onPointerMove) onPointerMove(e);
+  };
   return (
-    <Etiqueta className={`${VARIANTES[variante] || VARIANTES.recuadro} ${className}`.trim()} {...resto}>
+    <Etiqueta
+      className={`${VARIANTES[variante] || VARIANTES.recuadro}${spotlight ? ' gula-spotlight' : ''} ${className}`.trim()}
+      onPointerMove={spotlight ? manejarPuntero : onPointerMove}
+      {...resto}
+    >
       {children}
     </Etiqueta>
   );
