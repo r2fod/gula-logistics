@@ -3,18 +3,21 @@ import { Truck } from 'lucide-react';
 import Boton from '../ui/Boton';
 import { Selector } from '../ui/Campo';
 import Tarjeta from '../ui/Tarjeta';
-import { recordatoriosAlquiler } from '../../data/recordatoriosAlquiler';
+import { generadoresOpcionalesDeBoda, proximosAlquileres, recordatoriosAlquiler } from '../../data/recordatoriosAlquiler';
 
 const PREGUNTAS = {
   furgoneta: '¿Hace falta alquilar furgoneta?',
   generador: '¿Hace falta alquilar generador?',
+  generadorBoda: 'Generador para la boda',
   segundoCamion: 'Segundo camión de alquiler',
 };
 
-export default function RecordatoriosAlquiler({ semana, onGuardar, onVerFlota }) {
+export default function RecordatoriosAlquiler({ semana, semanas, semanaAbierta, onVerSemana, onGuardar, onVerFlota }) {
   const [guardando, setGuardando] = useState(false);
   const filas = recordatoriosAlquiler(semana);
-  if (!filas.length) return null;
+  const opcionales = generadoresOpcionalesDeBoda(semana);
+  const proximos = onVerSemana ? proximosAlquileres(semanas, semanaAbierta) : [];
+  if (!filas.length && !opcionales.length && !proximos.length) return null;
 
   const grupos = new Map();
   filas.forEach(fila => {
@@ -39,7 +42,7 @@ export default function RecordatoriosAlquiler({ semana, onGuardar, onVerFlota })
             <Truck className="h-4 w-4 flex-none text-emerald-300" aria-hidden="true" /> Alquileres de la semana
           </h3>
           <p role="status" className="mt-1 text-xs text-slate-300">
-            {guardando ? 'Guardando revisión…' : pendientes === 0 ? 'Alquileres revisados' : `${pendientes} ${pendientes === 1 ? 'pendiente' : 'pendientes'} de revisar`}
+            {guardando ? 'Guardando revisión…' : pendientes === 0 ? 'Sin alquileres pendientes esta semana' : `${pendientes} ${pendientes === 1 ? 'pendiente' : 'pendientes'} de revisar`}
           </p>
         </div>
         {onVerFlota && <Boton onClick={onVerFlota} className="min-h-11">Ver flota</Boton>}
@@ -52,7 +55,7 @@ export default function RecordatoriosAlquiler({ semana, onGuardar, onVerFlota })
               <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-slate-800 py-3">
                 <h4 className="min-w-0 break-words font-outfit text-base font-semibold text-slate-100">{nombre}</h4>
                 <p className="text-xs text-slate-300">
-                  {equipo === 'segundoCamion' ? 'Boda' : 'Producción'}{pax > 0 && <> · <span>{pax} pax</span></>}
+                  {equipo === 'segundoCamion' || equipo === 'generadorBoda' ? 'Boda' : 'Producción'}{pax > 0 && <> · <span>{pax} pax</span></>}
                 </p>
               </header>
               <ul className="divide-y divide-slate-800">
@@ -79,6 +82,31 @@ export default function RecordatoriosAlquiler({ semana, onGuardar, onVerFlota })
             </Tarjeta>
           );
         })}
+        {opcionales.length > 0 && (
+          <details className="rounded-xl border border-slate-800 px-3 sm:px-4">
+            <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-slate-200">Añadir generador para una boda</summary>
+            <ul className="space-y-2 pb-3">
+              {opcionales.map(({ id, nombre }) => (
+                <li key={id}>
+                  <Boton className="min-h-11 max-w-full whitespace-normal text-left" disabled={guardando} onClick={() => actualizar(id, 'pendiente')}>{nombre}</Boton>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {proximos.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <h4 className="font-outfit text-sm font-semibold text-slate-100">Por anticipar en los próximos 14 días</h4>
+            <ul className="divide-y divide-slate-800">
+              {proximos.map(({ id, nombre, nombres, pendientes }) => (
+                <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <p className="min-w-0 break-words text-sm text-slate-300">{nombres.join(' · ')} <span className="text-amber-300">· {pendientes} por revisar</span></p>
+                  <Boton className="min-h-11" onClick={() => onVerSemana(id)}>Ver {nombre || 'semana'}</Boton>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </Tarjeta>
   );

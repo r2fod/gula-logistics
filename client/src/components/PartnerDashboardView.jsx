@@ -391,6 +391,9 @@ export default function PartnerDashboardView({
         <RecordatoriosAlquiler
           key={`alquileres-${activeWeekId}`}
           semana={activeWeekData}
+          semanas={allWeeks}
+          semanaAbierta={activeWeekId}
+          onVerSemana={onSelectWeek}
           onGuardar={(parcial) => actualizarSemana(activeWeekId, parcial)}
           onVerFlota={() => handleTabClick('logistics')}
         />

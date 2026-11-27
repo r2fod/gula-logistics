@@ -1,4 +1,6 @@
 import { plano } from '../utils/texto';
+import { aIso, sumarDias } from './fechasSemana';
+import { getWeekRange } from './taskPlanning';
 
 export function eventosParaAlquiler(eventos) {
   const porNombre = new Map();
@@ -19,9 +21,8 @@ function tipoPorNombre(nombre) {
   return null;
 }
 
-export function recordatoriosAlquiler(semana) {
+function eventosDeSemana(semana) {
   const guardados = semana?.meta?.eventosParaAlquiler || [];
-  const decisiones = semana?.meta?.alquileresRevisados || {};
   const porNombre = new Map(guardados.map(e => [plano(e.nombre), e]));
   for (const { name, pax } of semana?.events || []) {
     const clave = plano(name);
@@ -29,11 +30,37 @@ export function recordatoriosAlquiler(semana) {
     const tipo = previo?.tipo || tipoPorNombre(name);
     if (tipo) porNombre.set(clave, { nombre: name, tipo, pax });
   }
-  return [...porNombre.entries()].flatMap(([clave, { nombre, tipo, pax }]) => {
+  return porNombre;
+}
+
+export function generadoresOpcionalesDeBoda(semana) {
+  return [...eventosDeSemana(semana)].flatMap(([clave, { nombre, tipo }]) => {
+    const id = `generadorBoda:${clave}`;
+    return tipo === 'boda' && !semana?.meta?.alquileresRevisados?.[id] ? [{ id, nombre }] : [];
+  });
+}
+
+export function recordatoriosAlquiler(semana) {
+  const decisiones = semana?.meta?.alquileresRevisados || {};
+  return [...eventosDeSemana(semana)].flatMap(([clave, { nombre, tipo, pax }]) => {
     const equipos = tipo === 'produccion' ? ['furgoneta', 'generador'] : Number(pax) > 80 ? ['segundoCamion'] : [];
+    if (tipo === 'boda' && decisiones[`generadorBoda:${clave}`]) equipos.push('generadorBoda');
     return equipos.map(equipo => {
       const id = `${equipo}:${clave}`;
       return { id, nombre, equipo, pax, estado: decisiones[id] || 'pendiente' };
     });
   });
+}
+
+export function proximosAlquileres(semanas, semanaAbierta, hoy = new Date()) {
+  const desde = aIso(hoy);
+  const hasta = aIso(sumarDias(hoy, 14));
+  return Object.entries(semanas || {}).flatMap(([id, semana]) => {
+    if (id === semanaAbierta || semana.archivada) return [];
+    const rango = getWeekRange(semana, hoy);
+    if (!rango || aIso(rango.start) > hasta || aIso(sumarDias(rango.start, 6)) < desde) return [];
+    const pendientes = recordatoriosAlquiler(semana).filter(a => a.estado === 'pendiente');
+    const nombres = [...new Set(pendientes.map(a => a.nombre))];
+    return pendientes.length ? [{ id, inicio: aIso(rango.start), nombre: semana.name, pendientes: pendientes.length, nombres }] : [];
+  }).sort((a, b) => a.inicio.localeCompare(b.inicio));
 }
