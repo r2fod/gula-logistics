@@ -13,8 +13,23 @@ const tarea = (extra = {}) => ({ id: 'm1', text: 'Boda Ana - Carga', timeFrame: 
 
 describe('comprobarSemana', () => {
   it('una semana bien hecha no da avisos', () => {
-    const s = semana({ schedule: { ...semana().schedule, martes: { tasks: [tarea()] } }, events: [{ name: 'Boda Ana', pax: 120 }] });
+    const s = semana({
+      meta: { ...semana().meta, alquileresRevisados: { 'segundoCamion:boda ana': 'cubierto' } },
+      schedule: { ...semana().schedule, martes: { tasks: [tarea()] } },
+      events: [{ name: 'Boda Ana', pax: 120 }],
+    });
     expect(comprobarSemana(s, [{ name: 'Ana' }])).toEqual([]);
+  });
+
+  it('advierte al aceptar si falta parte del personal o hay alquileres pendientes', () => {
+    const s = semana({
+      schedule: { ...semana().schedule, martes: { tasks: [tarea({ personas: 2 })] } },
+      events: [{ name: 'Boda Ana', pax: 81 }],
+    });
+    expect(comprobarSemana(s, [{ name: 'Ana' }])).toEqual([
+      'Martes: Boda Ana - Carga — 1 de 2 personas asignadas.',
+      'Boda Ana — segundo camión por revisar.',
+    ]);
   });
 
   it('avisa de tareas sin nadie, sin horario y eventos sin pax; las desactivadas y las hechas no cuentan', () => {

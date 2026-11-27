@@ -5,6 +5,9 @@ import { tareasDelPlanning, revisarPlanning } from './optimizadorPlanning';
 import { limitesDe, NOMBRE_DIA, restriccionesEfectivas } from './disponibilidad';
 import { festivosLocales } from './festivos';
 import { avisosDeFestivos } from './festivosSemana';
+import { recordatoriosAlquiler } from './recordatoriosAlquiler';
+
+const NOMBRE_ALQUILER = { furgoneta: 'furgoneta', generador: 'generador', generadorBoda: 'generador', segundoCamion: 'segundo camión' };
 
 // Todas las tareas activas de la semana (con o sin horario): { dia, texto, tarea }.
 export function tareasActivas(semana) {
@@ -24,8 +27,11 @@ export function comprobarSemana(semana, equipo = [], festivos = festivosLocales(
   const etiqueta = (dia, texto) => `${NOMBRE_DIA[dia]}: ${String(texto || 'tarea sin nombre').trim()}`;
   const avisos = [];
   tareasDelPlanning(semana)
-    .filter(t => !t.hecha && t.asignados.length === 0)
-    .forEach(t => avisos.push(`${etiqueta(t.dia, t.texto)} — sin nadie asignado.`));
+    .filter(t => !t.hecha && t.asignados.length < (t.personas || 1))
+    .forEach(t => {
+      const falta = t.asignados.length === 0 ? 'sin nadie asignado' : `${t.asignados.length} de ${t.personas} personas asignadas`;
+      avisos.push(`${etiqueta(t.dia, t.texto)} — ${falta}.`);
+    });
   tareasActivas(semana)
     .filter(x => !tramoDeHorario(x.tarea.timeFrame))
     .forEach(x => avisos.push(`${etiqueta(x.dia, x.texto)} — sin horario («HH:MM - HH:MM»).`));
@@ -34,6 +40,8 @@ export function comprobarSemana(semana, equipo = [], festivos = festivosLocales(
     .forEach(e => avisos.push(`${e.name} — sin pax: su coste compartido se repartirá a partes iguales.`));
   revisarPlanning(semana, { restricciones: restriccionesEfectivas(semana, equipo), limites: limitesDe(semana) })
     .forEach(texto => avisos.push(texto));
+  recordatoriosAlquiler(semana).filter(a => a.estado === 'pendiente')
+    .forEach(a => avisos.push(`${a.nombre} — ${NOMBRE_ALQUILER[a.equipo]} por revisar.`));
   avisos.push(...avisosDeFestivos(semana, festivos));
   return avisos;
 }

@@ -6,7 +6,7 @@
 // lectura del calendario y el guardado los hace quien llama.
 import { eventosDelCalendario, esAlquilerContinuo, generarBorrador, tituloDeRecado } from './weekGenerator';
 import { tareasDelPlanning } from './optimizadorPlanning';
-import { limitesDe, restriccionesDe } from './disponibilidad';
+import { limitesDe, personasElegidasDe, restriccionesDe } from './disponibilidad';
 import { getWeekRange } from './taskPlanning';
 import { EVENT_CATEGORIES, parseEventAndTask } from './eventNaming';
 import { PREFIJO_ID, aIso, fechaLocal, idLibreDeTarea, sumarDias } from './fechasSemana';
@@ -69,8 +69,8 @@ export function eventosQueFaltan(semana, apuntes = [], { equipo = [], ahora = ne
   if (!rango) return { error: 'No se pueden leer las fechas de la semana (meta.dateRange).' };
   const inicio = rango.start;
   const vistos = eventosEnSemana(semana);
-  const faltan = eventosDelCalendario(apuntes, inicio, sumarDias(inicio, 5)).filter(e => !vistos.some(v =>
-    mismoEvento(v.nombre, e.nombre) && (e.tipo !== 'produccion' || v.dia === null || v.dia === diaDe(e.fecha))
+  const faltan = eventosDelCalendario(apuntes, inicio, sumarDias(inicio, 6)).filter(e => !vistos.some(v =>
+    mismoEvento(v.nombre, e.nombre) && (e.tipo !== 'produccion' || v.dia === diaDe(e.fecha))
   ));
   const recados = recadosQueFaltan(semana, apuntes, inicio);
   if (!faltan.length && !recados.length) return { faltan: [], avisos: [] };
@@ -85,7 +85,7 @@ export function eventosQueFaltan(semana, apuntes = [], { equipo = [], ahora = ne
   const fijas = tareasDelPlanning(semana).map(t => ({ clave: t.clave, dia: t.dia, ini: t.ini, fin: t.fin, personas: t.asignados }));
   const { week, resumen } = generarBorrador({
     inicio, apuntes: soloLoQueFalta, roster: equipo, plantilla: { trucks: semana?.trucks || [] }, ahora,
-    restricciones: restriccionesDe(semana), limites: limitesDe(semana), fijas,
+    restricciones: restriccionesDe(semana), limites: limitesDe(semana), personasElegidas: personasElegidasDe(semana), fijas,
   });
   const generadas = [
     ...DIAS_LISTA.flatMap(d => week.schedule[d].tasks.map(t => ({ lista: d, dia: d, tarea: t }))),

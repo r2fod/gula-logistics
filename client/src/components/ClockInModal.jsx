@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Briefcase, Clock, Euro, Lock, Pin, Play, Square } from 'lucide-react';
 import { pairShiftsFromEntries, turnoAbiertoDe } from '../data/shiftCalculations';
 import { crearFichaje } from '../data/fichajes';
@@ -40,6 +40,8 @@ function VentanaFichar({
   const [manualTimeStr, setManualTimeStr] = useState('');
   // Contra el doble toque.
   const [isProcessing, setIsProcessing] = useState(false);
+  const desbloqueo = useRef(null);
+  useEffect(() => () => clearTimeout(desbloqueo.current), []);
 
   // Live timer
   useEffect(() => {
@@ -80,10 +82,10 @@ function VentanaFichar({
       }));
       setNote('');
       setIsEditingTime(false);
-      onClose();
     } finally {
-      setTimeout(() => setIsProcessing(false), 300);
+      desbloqueo.current = setTimeout(() => setIsProcessing(false), 300);
     }
+    onClose();
   };
 
   const handleClockOut = async () => {
@@ -98,10 +100,10 @@ function VentanaFichar({
       }));
       setNote('');
       setIsEditingTime(false);
-      onClose();
     } finally {
-      setTimeout(() => setIsProcessing(false), 300);
+      desbloqueo.current = setTimeout(() => setIsProcessing(false), 300);
     }
+    onClose();
   };
 
   return (

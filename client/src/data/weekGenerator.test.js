@@ -360,6 +360,17 @@ describe('generarBorrador — alquileres en día festivo (cierran)', () => {
 });
 
 describe('generarBorrador — producciones (rodajes) y cumpleaños', () => {
+  it('BUG evitado: un rodaje que acaba el lunes mantiene ese último servicio en la cola', () => {
+    const { week, resumen } = generar([
+      { id: 'rodaje', fecha: '2026-09-27', hasta: '2026-09-28', tipo: 'produccion', titulo: 'Rodaje Faro', pax: 30, hora: '13:00' },
+    ]);
+    expect(resumen.eventos).toBe(2);
+    expect(week.sundayMonday.tasks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ event: 'Rodaje Faro', targetDay: 'Domingo', text: expect.stringContaining('Montaje') }),
+      expect.objectContaining({ event: 'Rodaje Faro', targetDay: 'Lunes', text: expect.stringContaining('Montaje') }),
+    ]));
+  });
+
   it('usa la hora del rodaje de sábado y prepara cada día de una producción de varios días', () => {
     const { week } = generar([
       { id: 'rodaje', fecha: '2026-09-25', hasta: '2026-09-26', tipo: 'produccion', titulo: 'Rodaje Faro', pax: 30, hora: '13:00' },

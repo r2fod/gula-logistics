@@ -72,11 +72,21 @@ describe('actualizar el planning desde el calendario', () => {
 
   it('una producción que ya tiene su día en el planning solo propone los días que faltan', () => {
     const s = semana();
+    s.events.push({ name: 'Produ Faro', pax: 40 });
     s.schedule.jueves.tasks.push({ id: 'j1', text: 'Produ Faro - Carga de material', timeFrame: '10:00 - 11:00', assigned: [], event: 'Produ Faro' });
     const r = eventosQueFaltan(s, APUNTES, { equipo: EQUIPO, ahora: AHORA });
     expect(r.faltan.map(e => e.fechas)).toEqual([['2026-10-09']]);
     expect(r.faltan[0].tareas.some(t => t.dia === 'jueves')).toBe(false); // ese día ya está
     expect(r.faltan[0].tareas.filter(t => t.dia === 'viernes').length).toBeGreaterThan(0);
+  });
+
+  it('BUG evitado: al añadir desde el calendario se respeta el equipo elegido para la semana', () => {
+    const s = semana();
+    s.meta.personasElegidas = ['Bruno'];
+    const { faltan } = eventosQueFaltan(s, APUNTES, { equipo: EQUIPO, ahora: AHORA });
+    const asignados = faltan.flatMap(e => e.tareas.flatMap(t => t.tarea.assigned || []));
+    expect(asignados.length).toBeGreaterThan(0);
+    expect(new Set(asignados)).toEqual(new Set(['Bruno']));
   });
 
   it('nombres parecidos cuentan como el mismo evento; distintos, no', () => {

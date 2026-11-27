@@ -167,7 +167,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
   DIAS.forEach((d, i) => { fechas[d] = sumarDias(inicioMartes, i); });
   const finSemana = fechas.lunes;
 
-  const { eventos, descargas, avisosFusion } = extraerEventos(apuntes, inicioMartes, fechas.domingo);
+  const { eventos, descargas, avisosFusion } = extraerEventos(apuntes, inicioMartes, finSemana);
   const { tareas: alquileres, mensuales: alquileresMensuales } = extraerAlquileres(apuntes, inicioMartes, finSemana);
   const rosterActivo = equipoParaReparto(roster, { meta: { limites, personasElegidas } });
   const vacaciones = extraerVacaciones(apuntes, rosterActivo);
