@@ -27,6 +27,20 @@ const pintar = (leerApuntes) => {
 };
 
 describe('ActualizarDesdeCalendario', () => {
+  it('BUG evitado: permite cambiar el equipo de una propuesta ya abierta sin añadir tareas', async () => {
+    const leer = vi.fn().mockResolvedValue({ configurado: true, apuntes: [PRODU] });
+    const onGuardar = pintar(leer);
+    await screen.findByText('Produ Faro');
+    fireEvent.click(screen.getByText('Equipo para el reparto'));
+    fireEvent.click(screen.getByRole('button', { name: 'Elegir personas' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bruno' }));
+    fireEvent.click(screen.getByRole('button', { name: /Añadir \d+ tareas al planning/ }));
+    const asignados = Object.values(onGuardar.mock.calls[0][0].schedule).flatMap(d => d.tasks.flatMap(t => t.assigned));
+    expect(asignados.length).toBeGreaterThan(0);
+    expect(new Set(asignados)).toEqual(new Set(['Bruno']));
+    expect(leer).toHaveBeenCalledTimes(1);
+  });
+
   it('pide al calendario la semana (martes a lunes), enseña lo que falta y añade solo lo marcado', async () => {
     const leer = vi.fn().mockResolvedValue({ configurado: true, apuntes: [PRODU] });
     const onGuardar = pintar(leer);

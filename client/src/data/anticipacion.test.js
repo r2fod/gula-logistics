@@ -96,6 +96,17 @@ describe('anticiparSemanas', () => {
   ];
   const roster = [{ name: 'Bruno', role: 'Conductor Flota' }, { name: 'Carlos', role: 'Conductor Flota' }, { name: 'Óscar', role: 'Jefe de Logística' }, { name: 'Lara', role: 'Limpieza' }, { name: 'Nico', role: 'Limpieza' }];
 
+  it('guarda los criterios elegidos en el generador y asigna solo a ese equipo', async () => {
+    const leerApuntes = vi.fn().mockResolvedValue({ configurado: true, apuntes });
+    const crearBorrador = vi.fn().mockResolvedValue({ ok: true });
+    const reparto = { personasElegidas: ['Carlos'], maxPersonasLogistica: 2 };
+    await anticiparSemanas({ semanas: SEMANAS, hoy: LUNES_21, roster, leerApuntes, crearBorrador, reparto });
+    const [, week] = crearBorrador.mock.calls[0];
+    expect(week.meta).toMatchObject({ personasElegidas: ['Carlos'], limites: { maxPersonasLogistica: 2 } });
+    const personas = Object.values(week.schedule).flatMap(d => d.tasks.flatMap(t => t.assigned));
+    expect(new Set(personas)).toEqual(new Set(['Carlos']));
+  });
+
   it('crea SOLO los borradores de semanas con eventos, con id determinista y nombre siguiente', async () => {
     const leerApuntes = vi.fn().mockResolvedValue({ configurado: true, apuntes });
     const crearBorrador = vi.fn().mockResolvedValue({ ok: true });

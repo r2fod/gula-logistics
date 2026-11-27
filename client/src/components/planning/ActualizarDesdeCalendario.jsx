@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CalendarSync, Check } from 'lucide-react';
 import Boton from '../ui/Boton';
 import { fetchCalendarioApuntes } from '../../data/apiService';
 import { anadirAlPlanning, eventosQueFaltan, fechasParaCalendario } from '../../data/actualizarDesdeCalendario';
-import { NOMBRE_DIA } from '../../data/disponibilidad';
+import { metaDeReparto, NOMBRE_DIA, repartoDe } from '../../data/disponibilidad';
+import EquipoParaPlanning from './EquipoParaPlanning';
 import { fechaLocal } from '../../data/fechasSemana';
 import { formatWeekdayShortDay } from '../../utils/dateUtils';
 
@@ -16,12 +17,18 @@ const TIPO = { boda: 'Boda', comunion: 'Comunión', corporativo: 'Corporativo', 
 export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuardar, leerApuntes = fetchCalendarioApuntes }) {
   const [leyendo, setLeyendo] = useState(false);
   const [mensaje, setMensaje] = useState(null); // { tipo: 'error' | 'ok', texto }
-  const [propuesta, setPropuesta] = useState(null); // { faltan, avisos }
+  const [apuntes, setApuntes] = useState(null);
   const [quitadas, setQuitadas] = useState(() => new Set()); // claves de tareas desmarcadas
+  const [criterios, setCriterios] = useState(null);
+  const reparto = criterios || repartoDe(semana);
+  const sinSeleccion = reparto.personasElegidas?.length === 0;
+  const propuesta = useMemo(() => apuntes && !sinSeleccion
+    ? eventosQueFaltan({ ...semana, meta: metaDeReparto(semana, criterios) }, apuntes, { equipo })
+    : null, [apuntes, criterios, equipo, semana, sinSeleccion]);
 
   const leer = async () => {
     setMensaje(null);
-    setPropuesta(null);
+    setApuntes(null);
     const rango = fechasParaCalendario(semana);
     if (!rango) { setMensaje({ tipo: 'error', texto: 'No se pueden leer las fechas de la semana.' }); return; }
     setLeyendo(true);
@@ -29,17 +36,16 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
       const r = await leerApuntes(rango.desde, rango.hasta);
       if (r?.configurado === false) { setMensaje({ tipo: 'error', texto: 'El calendario no está configurado en el servidor (faltan las variables CALENDARIO_* en Render).' }); return; }
       if (!r || r.error) { setMensaje({ tipo: 'error', texto: `No se pudo leer el calendario: ${r?.error || 'sin respuesta'}.` }); return; }
-      const res = eventosQueFaltan(semana, r.apuntes || [], { equipo });
-      if (res.error) { setMensaje({ tipo: 'error', texto: res.error }); return; }
-      if (!res.faltan.length) { setMensaje({ tipo: 'ok', texto: 'El planning ya tiene todos los eventos y recados del calendario de esta semana.' }); return; }
       setQuitadas(new Set());
-      setPropuesta(res);
+      setApuntes(r.apuntes || []);
+    } catch {
+      setMensaje({ tipo: 'error', texto: 'No se pudo leer el calendario. Vuelve a intentarlo.' });
     } finally {
       setLeyendo(false);
     }
   };
 
-  const elegidas = propuesta ? propuesta.faltan.flatMap(e => e.tareas).filter(t => !quitadas.has(t.clave)) : [];
+  const elegidas = propuesta?.faltan?.flatMap(e => e.tareas).filter(t => !quitadas.has(t.clave)) || [];
   const alternar = (clave) => setQuitadas(prev => {
     const s = new Set(prev);
     if (s.has(clave)) s.delete(clave); else s.add(clave);
@@ -52,7 +58,7 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
     onGuardar({ schedule: nueva.schedule, saturdaySpecial: nueva.saturdaySpecial, sundayMonday: nueva.sundayMonday, events: nueva.events,
       ...(nueva.meta?.eventosParaAlquiler ? { meta: nueva.meta } : {}),
     });
-    setPropuesta(null);
+    setApuntes(null);
     setMensaje({ tipo: 'ok', texto: `Añadid${elegidas.length === 1 ? 'a 1 tarea' : `as ${elegidas.length} tareas`} de ${eventos.map(e => e.nombre).join(', ')}. Revísalas en el cuadrante.` });
   };
 
@@ -65,11 +71,14 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
           </h3>
           <p className="text-[11px] text-slate-400 mt-0.5">Trae los eventos y recados (recoger o devolver material) de esta semana que faltan en el planning. Lo que ya hay no se toca.</p>
         </div>
-        <Boton variante="primario" onClick={leer} disabled={leyendo} className="w-full sm:w-auto text-xs whitespace-nowrap">
+        <Boton variante="primario" onClick={leer} disabled={leyendo || sinSeleccion} className="w-full sm:w-auto min-h-11 text-xs whitespace-nowrap">
           <CalendarSync className={`w-4 h-4 ${leyendo ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden="true" />
           {leyendo ? 'Leyendo el calendario…' : 'Actualizar desde calendario'}
         </Boton>
       </div>
+
+      <EquipoParaPlanning equipo={equipo} reparto={reparto} onCambiar={setCriterios} deshabilitado={leyendo} />
+      <p className="text-xs text-slate-300">El equipo elegido se aplica a las tareas que añadas ahora.</p>
 
       {mensaje && (
         <p role={mensaje.tipo === 'error' ? 'alert' : 'status'} className={`text-[11px] rounded-xl px-3 py-2 border ${mensaje.tipo === 'error' ? 'text-rose-300 bg-rose-500/10 border-rose-500/20' : 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20'}`}>
@@ -77,7 +86,9 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
         </p>
       )}
 
-      {propuesta && (
+      {propuesta?.error && <p role="alert" className="text-sm text-rose-300">{propuesta.error}</p>}
+      {propuesta?.faltan?.length === 0 && <p role="status" className="text-sm text-emerald-300">El planning ya tiene todos los eventos y recados del calendario de esta semana.</p>}
+      {propuesta?.faltan?.length > 0 && (
         <div className="space-y-3 animate-fadeIn">
           <p className="text-[11px] text-slate-300">
             Faltan en el planning <b>{propuesta.faltan.length === 1 ? '1 cosa' : `${propuesta.faltan.length} cosas`}</b> del calendario. Deja marcadas las tareas que quieras añadir:
@@ -117,7 +128,7 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
             <Boton variante="primario" onClick={anadir} disabled={!elegidas.length} className="text-xs">
               <Check className="w-4 h-4" aria-hidden="true" />Añadir {elegidas.length === 1 ? '1 tarea' : `${elegidas.length} tareas`} al planning
             </Boton>
-            <Boton onClick={() => setPropuesta(null)} className="text-xs">Descartar</Boton>
+            <Boton onClick={() => setApuntes(null)} className="min-h-11 text-xs">Descartar</Boton>
           </div>
         </div>
       )}

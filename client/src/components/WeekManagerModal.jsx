@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Plus, Copy, Sparkles, RefreshCw, AlertCircle, Check, Truck, Users, PartyPopper, Trash2 } from 'lucide-react';
+import { Plus, Copy, Sparkles, RefreshCw, AlertCircle, Check, Truck, PartyPopper, Trash2 } from 'lucide-react';
 import { generateScheduleWithGemini, buildWeekPrompt, WEEK_EVENT_DAYS, WEEK_EVENT_KINDS, GEMINI_API_KEY_STORAGE_KEY } from '../data/geminiScheduleService';
 import Modal from './ui/Modal';
 import Tarjeta from './ui/Tarjeta';
@@ -17,6 +17,8 @@ import { editarConGemini } from '../data/editorIa';
 import EstadoClaveIa from './asistente/EstadoClaveIa';
 import { useClaveIaServidor } from '../hooks/useClaveIaServidor';
 import { AreaTexto, Input, Selector } from './ui/Campo';
+import EquipoParaPlanning from './planning/EquipoParaPlanning';
+import { equipoParaReparto, metaDeReparto, repartoDe } from '../data/disponibilidad';
 
 // Asistente guiado para crear una semana nueva: en vez de dejarla en blanco
 // (o clonada a ciegas) y que el usuario tenga que organizarla tarea a
@@ -34,7 +36,7 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
   const [cloneCurrent, setCloneCurrent] = useState(true);
   const [selectedTrucks, setSelectedTrucks] = useState(() => new Set(currentWeekTrucks.map(t => t.name)));
   const [extraTruck, setExtraTruck] = useState('');
-  const [selectedWorkers, setSelectedWorkers] = useState(() => new Set(workersList.map(w => w.name)));
+  const [reparto, setReparto] = useState(() => repartoDe());
   // Bodas y eventos de la semana, uno por fila: { id, day, kind, place, time }.
   const [events, setEvents] = useState([]);
   // Recogidas y devoluciones de alquiler (camiones, generadores...), una por fila: { id, day, text, time }.
@@ -60,7 +62,16 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
 
   if (!isOpen) return null;
 
+  const equipoElegido = equipoParaReparto(workersList, { meta: metaDeReparto(null, reparto) });
+  const sinSeleccion = reparto.personasElegidas?.length === 0 || (workersList.length > 0 && equipoElegido.length === 0);
+  const nombresElegidos = equipoElegido.map(w => w.name);
+  const cambiarReparto = (siguiente) => {
+    setReparto(siguiente);
+    setGeneratedJson(null);
+  };
+
   const resetAndClose = () => {
+    setReparto(repartoDe());
     setWeekName('');
     setDateRange('');
     setEvents([]);
@@ -73,10 +84,10 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
   };
 
   const handleAutoCalendar = async () => {
-    if (!onForceAutoDraft) return;
+    if (!onForceAutoDraft || sinSeleccion) return;
     setCalendarLoading(true);
     setErrorMsg('');
-    const res = await onForceAutoDraft();
+    const res = await onForceAutoDraft(reparto);
     setCalendarLoading(false);
     if (!res) {
       setErrorMsg('No se devolvió respuesta del servidor.');
@@ -104,14 +115,6 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
     });
   };
 
-  const toggleWorker = (name) => {
-    setSelectedWorkers(prev => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name); else next.add(name);
-      return next;
-    });
-  };
-
   const addEvent = () => {
     // El día por defecto es el sábado (el caso más habitual) pero se cambia en el selector.
     setEvents(prev => [...prev, { id: crypto.randomUUID(), day: 'sabado', kind: 'Boda', place: '', time: '', pax: '' }]);
@@ -130,7 +133,7 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
     weekName,
     dateRange,
     trucks: [...selectedTrucks, ...(extraTruck.trim() ? [extraTruck.trim()] : [])],
-    workers: [...selectedWorkers],
+    workers: nombresElegidos,
     events,
     rentals,
     extraNotes,
@@ -138,7 +141,7 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
   });
 
   const handleGenerate = async () => {
-    if (!weekName.trim() || !dateRange.trim()) return;
+    if (!weekName.trim() || !dateRange.trim() || sinSeleccion) return;
     if (apiKey.trim()) {
       try { localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, apiKey.trim()); } catch { /* sin almacenamiento: se usa solo esta vez */ }
     }
@@ -156,8 +159,8 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
       apiKey,
       activeWeekData: { meta: { dateRange } },
       eventNames: events.map(e => buildEventName(e, dayLabel)),
-      roster: workersList,
-      disponibles: [...selectedWorkers],
+      roster: equipoElegido,
+      disponibles: nombresElegidos,
       aiMemories: memoria.activas,
       aprendizaje
     });
@@ -178,7 +181,7 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
       peticion: promptCorreccion(avisos),
       apiKey,
       semana: { meta: { dateRange }, ...generatedJson },
-      equipo: selectedWorkers.size ? workersList.filter(w => selectedWorkers.has(w.name)) : workersList,
+      equipo: equipoElegido,
       memorias: memoria.activas,
     });
     if (result) { setGeneratedJson(result); setResultado(uso ? { via: 'cambios', uso } : null); }
@@ -198,14 +201,14 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
     setGuardando(true);
     setErrorMsg('');
     const resultado = await onCreateWeek({
-      name: weekName.trim(), dateRange: dateRange.trim(), cloneCurrent, aiGeneratedJson, events: weekEvents(),
+      name: weekName.trim(), dateRange: dateRange.trim(), cloneCurrent, aiGeneratedJson: aiGeneratedJson ? { ...aiGeneratedJson, meta: metaDeReparto(aiGeneratedJson, reparto) } : undefined, events: weekEvents(),
     });
     setGuardando(false);
     if (resultado?.success) resetAndClose();
     else setErrorMsg(resultado?.message || 'No se pudo crear la semana.');
   };
 
-  const canGenerate = weekName.trim() && dateRange.trim() && !loading && !calendarLoading && !guardando;
+  const canGenerate = weekName.trim() && dateRange.trim() && !sinSeleccion && !loading && !calendarLoading && !guardando;
 
   return (
     <Modal onCerrar={() => { if (!guardando) resetAndClose(); }} ancho="3xl" disposicion="columna" botonCerrar={false}>
@@ -220,6 +223,7 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 sm:p-7 space-y-5">
+        <EquipoParaPlanning equipo={workersList} reparto={reparto} onCambiar={cambiarReparto} deshabilitado={loading || calendarLoading || guardando} />
         {onForceAutoDraft && (
           <div className="relative overflow-hidden bg-gradient-to-br from-indigo-500/20 via-purple-500/10 to-transparent border border-indigo-500/30 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4 text-sm justify-between shadow-lg shadow-indigo-900/20 backdrop-blur-sm">
             {/* Ambient glow */}
@@ -237,7 +241,7 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
             <button
               type="button"
               onClick={handleAutoCalendar}
-              disabled={calendarLoading || loading || guardando}
+              disabled={calendarLoading || loading || guardando || sinSeleccion}
               className="relative overflow-hidden group shrink-0 whitespace-nowrap bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 text-white font-bold py-2.5 px-5 rounded-xl shadow-lg shadow-indigo-500/25 transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:hover:scale-100 flex items-center gap-2 z-10"
             >
               <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent group-hover:animate-[shimmer_1.5s_infinite]"></div>
@@ -331,28 +335,6 @@ export default function WeekManagerModal({ isOpen, onClose, onCreateWeek, onForc
             placeholder="Otro camión extra esta semana (opcional)"
             tamano="sm" acento="amber-suave"
           />
-        </div>
-
-        <div>
-          <label className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
-            <Users className="w-3.5 h-3.5 text-amber-400" /> ¿Quién está disponible esta semana?
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {workersList.map(w => (
-              <button
-                key={w.name}
-                type="button"
-                onClick={() => toggleWorker(w.name)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                  selectedWorkers.has(w.name)
-                    ? 'bg-emerald-500 border-emerald-500 text-slate-950'
-                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
-                }`}
-              >
-                {w.avatar || '👤'} {w.name}
-              </button>
-            ))}
-          </div>
         </div>
 
         <div>

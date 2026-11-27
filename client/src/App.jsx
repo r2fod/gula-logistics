@@ -231,7 +231,7 @@ export default function App() {
     }
     return revisadas;
   };
-  const ejecutarAnticipacion = async (force = false) => {
+  const ejecutarAnticipacion = async (force = false, reparto = null) => {
     // Con motivo (lo enseña «Nueva semana»): antes, si ya se estaba leyendo el calendario
     // al abrir el panel, el botón decía «No se devolvió respuesta del servidor».
     if (!getStoredAdminToken()) return { ok: false, error: 'hace falta la sesión de admin.' };
@@ -248,7 +248,7 @@ export default function App() {
       const { anticiparSemanas } = await import('./data/anticipacion');
       await cargarFestivosLocales(); // el generador mueve los alquileres que caen en festivo
       const r = await anticiparSemanas({
-        semanas, hoy: new Date(), roster: workersList,
+        semanas, hoy: new Date(), roster: workersList, reparto,
         leerApuntes: fetchCalendarioApuntes, crearBorrador: createDraftWeekInAPI,
       });
       if (r.estado === 'error') return { ok: false, error: r.error };
@@ -808,7 +808,7 @@ export default function App() {
           isOpen={isWeekModalOpen}
           onClose={() => setIsWeekModalOpen(false)}
           onCreateWeek={handleCreateWeek}
-          onForceAutoDraft={() => ejecutarAnticipacion(true)}
+          onForceAutoDraft={(reparto) => ejecutarAnticipacion(true, reparto)}
           currentWeekName={activeWeek.name}
           currentWeekTrucks={activeWeek.trucks || []}
           workersList={workersList}

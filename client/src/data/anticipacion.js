@@ -4,7 +4,7 @@
 // acepta (ver el banner de PartnerDashboardView).
 import { aIso, martesDeSemana, sumarDias, weekIdParaInicio } from './fechasSemana';
 import { parseWeekRange, isWeekFinished } from './taskPlanning';
-import { limitesDe, personasElegidasDe, restriccionesDe } from './disponibilidad';
+import { limitesDe, metaDeReparto, personasElegidasDe, restriccionesDe } from './disponibilidad';
 
 
 // Cuántos días por delante puede empezar la semana siguiente para abrirla ya, cuando la actual ha terminado.
@@ -72,7 +72,8 @@ const plantillaDe = (semanas, hoy) => {
 //   crearBorrador(weekId, week, reemplazar) -> { ok, existe? }
 // `inicios` (opcional) fuerza qué semanas generar (regenerar un borrador) e
 // `idsForzados` ({ 'YYYY-MM-DD': weekId }) qué id usar en ese caso.
-export async function anticiparSemanas({ semanas, hoy = new Date(), roster = [], leerApuntes, crearBorrador, horizonte = 2, inicios = null, reemplazar = false, idsForzados = {} }) {
+export async function anticiparSemanas({ semanas, hoy = new Date(), roster = [], leerApuntes, crearBorrador, horizonte = 2, inicios = null, reemplazar = false, idsForzados = {}, reparto = null }) {
+  if (reparto?.personasElegidas?.length === 0) return { estado: 'error', error: 'Elige al menos una persona para el reparto.', creadas: [], omitidas: [] };
   const candidatos = inicios || semanasAAnticipar(semanas, hoy, horizonte);
   if (candidatos.length === 0) return { estado: 'nada', creadas: [], omitidas: [] };
 
@@ -99,11 +100,12 @@ export async function anticiparSemanas({ semanas, hoy = new Date(), roster = [],
 
     // Al regenerar se respeta lo que el admin ya dijo de esa semana (quién no puede,
     // límites de horas): se vuelve a guardar en el borrador nuevo.
+    const semanaConReparto = { meta: metaDeReparto(existingWeek, reparto) };
     const { week, resumen } = generarBorrador({
       inicio, apuntes: lectura.apuntes, roster, plantilla, nombre: nombreParaBorrador, ahora: hoy,
       restricciones: restriccionesDe(existingWeek),
-      personasElegidas: personasElegidasDe(existingWeek),
-      ...(existingWeek?.meta?.limites ? { limites: limitesDe(existingWeek) } : {}),
+      personasElegidas: personasElegidasDe(semanaConReparto),
+      ...(semanaConReparto.meta.limites ? { limites: limitesDe(semanaConReparto) } : {}),
     });
     if (resumen.eventos === 0 && resumen.alquileres === 0) { omitidas.push({ inicio, motivo: 'sin eventos ni alquileres en el calendario' }); continue; }
     

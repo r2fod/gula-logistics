@@ -27,6 +27,21 @@ beforeEach(() => {
   generate.mockResolvedValue({ generatedJson: { schedule: {}, saturdaySpecial: { weddings: [] }, sundayMonday: { tasks: [] } }, errorMsg: '' });
 });
 
+it('BUG evitado: el generador del calendario recibe los nombres elegidos y el máximo', async () => {
+  const onForceAutoDraft = vi.fn().mockResolvedValue({ creadas: 1 });
+  render(<WeekManagerModal isOpen onClose={() => {}} onForceAutoDraft={onForceAutoDraft} workersList={[
+    { name: 'Ana', role: 'Conductora' }, { name: 'Luis', role: 'Conductor' }, { name: 'Eva', role: 'Apoyo' },
+  ]} />);
+  fireEvent.click(screen.getByText('Equipo para el reparto'));
+  fireEvent.click(screen.getByRole('button', { name: 'Elegir personas' }));
+  const generar = screen.getByRole('button', { name: 'Generar desde Calendario' });
+  expect(generar).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Luis' }));
+  fireEvent.change(screen.getByLabelText('Máximo de personas de logística'), { target: { value: '2' } });
+  fireEvent.click(generar);
+  await waitFor(() => expect(onForceAutoDraft).toHaveBeenCalledWith({ personasElegidas: ['Luis'], maxPersonasLogistica: 2 }));
+});
+
 describe('WeekManagerModal — bodas y eventos por día', () => {
   it('se pueden añadir eventos de martes y viernes (no solo bodas de sábado) y llegan al prompt con su fecha', async () => {
     renderModal();

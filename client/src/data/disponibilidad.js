@@ -33,6 +33,21 @@ export function personasElegidasDe(semana) {
   return Array.isArray(semana?.meta?.personasElegidas) ? semana.meta.personasElegidas.map(n => String(n || '').trim()).filter(Boolean) : [];
 }
 
+export function metaDeReparto(semana, reparto) {
+  const meta = semana?.meta || {};
+  if (!reparto) return meta;
+  return {
+    ...meta,
+    personasElegidas: reparto.personasElegidas || [],
+    limites: { ...limitesDe(semana), maxPersonasLogistica: reparto.maxPersonasLogistica },
+  };
+}
+
+export function repartoDe(semana) {
+  const personas = personasElegidasDe(semana);
+  return { personasElegidas: personas.length ? personas : null, maxPersonasLogistica: limitesDe(semana).maxPersonasLogistica || 0 };
+}
+
 export function equipoParaReparto(equipo = [], semana = null) {
   const elegidas = personasElegidasDe(semana);
   const maxLog = limitesDe(semana).maxPersonasLogistica || 0;
