@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Users, Calendar, Clock, Check, Sparkles } from 'lucide-react';
+import { Users, Calendar, Clock, Check } from 'lucide-react';
 import { isTaskEffectivelyDone, getDayLabel, esTareaActiva } from '../../data/taskPlanning';
 import TaskTextWithEvent from '../TaskTextWithEvent';
 import TarjetaDia from './TarjetaDia';
@@ -61,7 +61,11 @@ export default function ScheduleTab({ activeWeekData, workersList, onToggleTask,
     );
   };
 
-  const diasSemana = Object.entries(activeWeekData?.schedule || {});
+  const diasSemana = Object.entries(activeWeekData?.schedule || {}).filter(([dia]) => dia !== 'sabado' || !activeWeekData?.saturdaySpecial);
+  if (activeWeekData?.saturdaySpecial) {
+    const { title, weddings = [] } = activeWeekData.saturdaySpecial;
+    diasSemana.push(['sabado', { title: title || getDayLabel(activeWeekData, 'sabado', currentTime), tasks: weddings }]);
+  }
   const rejilla = rejillaDeDias(diasSemana.length + (vispera ? 1 : 0));
 
   const sharedTasks = (activeWeekData?.sundayMonday?.tasks || [])
@@ -197,6 +201,7 @@ export default function ScheduleTab({ activeWeekData, workersList, onToggleTask,
                     key={idx}
                     task={task}
                     hecha={isTaskEffectivelyDone(activeWeekData, key, task, currentTime)}
+                    mostrarLugarYVehiculo={key === 'sabado'}
                     filtro={selectedWorkerFilter}
                     alPulsar={onToggleTask ? () => onToggleTask(key, idx) : null}
                   />
@@ -206,55 +211,6 @@ export default function ScheduleTab({ activeWeekData, workersList, onToggleTask,
           </TarjetaDia>
         ))}
       </div>
-
-      {/* Saturday Special Section */}
-      {activeWeekData?.saturdaySpecial && (
-        <section className="bg-gradient-to-br from-slate-900 via-slate-900 to-amber-950/30 border border-amber-500/30 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-extrabold text-base sm:text-lg flex items-center gap-2 font-outfit text-white">
-              <Sparkles className="text-amber-400 w-5 h-5" /> {activeWeekData.saturdaySpecial.title}
-            </h3>
-            <span className="text-[11px] bg-amber-500/20 text-amber-300 font-bold px-3 py-1 rounded-xl border border-amber-500/30">
-              Día Clave
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fit,minmax(18rem,1fr))] gap-4 text-xs sm:text-sm">
-            {(activeWeekData.saturdaySpecial.weddings || []).map((w, idx) => {
-              if (!esTareaActiva(w)) return null;
-              
-              const isCompleted = isTaskEffectivelyDone(activeWeekData, 'sabado', w, currentTime);
-              const wAssigned = w.assigned || [];
-              const matchesFilter = !selectedWorkerFilter || wAssigned.some(name => mismoNombre(name, selectedWorkerFilter));
-
-              return (
-                <div key={idx} {...alMarcar(onToggleTask && (() => onToggleTask('sabado', idx)), isCompleted)} className={`p-4 sm:p-5 rounded-2xl border space-y-3 transition-all min-w-0 ${onToggleTask ? 'cursor-pointer' : ''} ${
-                  isCompleted
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 opacity-60'
-                    : !matchesFilter 
-                      ? 'opacity-30 hover:opacity-80 bg-slate-950/60 border-slate-800/60' 
-                      : 'bg-slate-950/90 border-slate-800 hover:border-amber-500/30'
-                }`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <span className={`font-extrabold block text-sm sm:text-base font-outfit min-w-0 break-words ${isCompleted ? 'line-through' : !matchesFilter ? 'text-amber-500/50' : 'text-amber-300'}`}>
-                      {isCompleted && <Check className="w-4 h-4 inline mr-1 text-emerald-400" />}
-                      {w.location}
-                    </span>
-                    {w.timeFrame && (
-                      <span className="text-[11px] font-bold bg-slate-800/80 text-slate-300 px-2 py-0.5 rounded inline-flex items-center gap-1 whitespace-nowrap">
-                        <Clock className="w-3 h-3" />
-                        {w.timeFrame}
-                      </span>
-                    )}
-                  </div>
-                  <span className={`block font-semibold ${isCompleted ? 'text-emerald-300/70' : !matchesFilter ? 'text-slate-400' : 'text-slate-200'}`}>{w.truck}</span>
-                  <p className={`text-xs leading-relaxed ${isCompleted ? 'text-emerald-300/50' : !matchesFilter ? 'text-slate-500' : 'text-slate-400'}`}>{w.details}</p>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
 
       {/* Sunday / Monday Section */}
       {activeWeekData?.sundayMonday && (

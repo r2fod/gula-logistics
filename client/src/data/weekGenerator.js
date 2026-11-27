@@ -201,8 +201,8 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     const durMontaje = esBoda ? 180 : (e.pax || 0) >= 100 ? 150 : 120;
     const lugar = e.sitio || 'Por confirmar';
 
-    if (dia === 'sabado') {
-      // Sábado: van en la lista de bodas (montaje final + recogida).
+    if (dia === 'sabado' && esBoda) {
+      // Las bodas del sábado conservan su secuencia de montaje y recogida.
       nueva({ dia, ini: 7 * 60, fin: 12 * 60, evento: e.nombre, accion: 'Comida y montaje final', n: grande ? 4 : 3, pool: 'equipo', lugar, extra: { sabado: true, pax: e.pax } });
       nueva({ dia, ini: 20 * 60 + 30, fin: 24 * 60 + 30, evento: e.nombre, accion: 'Recogida del evento', n: grande ? 3 : 2, pool: 'conductores', lugar, extra: { sabado: true, pax: e.pax } });
       // Víspera: carga, descarga adelantada, y recogida del domingo.
@@ -219,7 +219,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
       return;
     }
 
-    // Evento de un día de diario (martes-viernes) o domingo/lunes.
+    // Los demás eventos siguen el horario del calendario también en sábado.
     const mFin = H - margen;
     let mIni = mFin - durMontaje;
     let cargaIni;

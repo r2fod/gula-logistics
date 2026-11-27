@@ -31,15 +31,15 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
 
   const restricciones = restriccionesDe(semana); // las de esta semana (se pueden quitar aquí)
   const fijas = restriccionesDelEquipo(equipo); // las de la ficha de cada persona
-  const limites = limitesDe(semana);
-  const personasElegidas = personasElegidasDe(semana);
+  const metaReparto = propuesta?.cambiosReparto || {};
+  const semanaConReparto = { ...semana, meta: { ...semana.meta, ...metaReparto } };
+  const limites = limitesDe(semanaConReparto);
+  const personasElegidas = personasElegidasDe(semanaConReparto);
   const alternarPersona = (nombre) => {
     const actual = personasElegidas.includes(nombre)
       ? personasElegidas.filter(n => n !== nombre)
       : [...personasElegidas, nombre];
-    const base = { ...semana, meta: { ...semana.meta, personasElegidas: actual } };
-    guardarMeta({ personasElegidas: actual });
-    proponer(base, 'equilibrar');
+    proponerReparto({ personasElegidas: actual });
   };
   const incumple = useMemo(() => revisarPlanning(semana, { restricciones: restriccionesEfectivas(semana, equipo), limites: limitesDe(semana) }), [semana, equipo]);
   const horas = useMemo(() => estimarHorasPlanning(semana, equipo).porPersona, [semana, equipo]);
@@ -48,15 +48,21 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
   const guardarMeta = (cambios) => onGuardar({ meta: { ...semana.meta, ...cambios } });
 
   // Reajuste sobre la semana con la disponibilidad nueva: se enseña antes de aplicarlo.
-  const proponer = (base, modo = 'reparar') => {
+  const proponer = (base, modo = 'reparar', cambiosReparto = null) => {
     const r = reajustarSemana(base, { equipo, restricciones: restriccionesEfectivas(base, equipo), limites: limitesDe(base), modo });
     if (r.error) { setMensaje({ tipo: 'error', texto: r.error }); return; }
-    if (!r.cambios.length) {
+    if (!r.cambios.length && !cambiosReparto) {
       setPropuesta(null);
       setMensaje({ tipo: 'ok', texto: modo === 'reparar' ? 'El planning ya lo cumple: no hace falta cambiar a nadie.' : 'No hay un reparto mejor que el actual.' });
       return;
     }
-    setPropuesta({ ...r, base, avisos: avisosDePropuesta({ actual: semana, propuesta: r.semana, equipo, restricciones: restriccionesDe(base), extra: r.avisos }) });
+    setPropuesta({ ...r, base, cambiosReparto, avisos: avisosDePropuesta({ actual: semana, propuesta: r.semana, equipo, restricciones: restriccionesDe(base), extra: r.avisos }) });
+  };
+
+  const proponerReparto = (cambios) => {
+    const cambiosReparto = { ...metaReparto, ...cambios };
+    setMensaje(null);
+    proponer({ ...semana, meta: { ...semana.meta, ...cambiosReparto } }, 'equilibrar', cambiosReparto);
   };
 
   const anadir = (nuevas) => {
@@ -76,16 +82,7 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
         ...(filtro.personasElegidas ? { personasElegidas: filtro.personasElegidas } : {}),
         ...(filtro.maxPersonasLogistica ? { limites: nuevosLimites } : {}),
       };
-      const base = { ...semana, meta: { ...semana.meta, ...cambiosMeta } };
-      guardarMeta(cambiosMeta);
-      setMensaje({
-        tipo: 'ok',
-        texto: `Guardado: ${[
-          filtro.personasElegidas ? `solo con ${filtro.personasElegidas.join(', ')}` : '',
-          filtro.maxPersonasLogistica ? `máx. ${filtro.maxPersonasLogistica} de logística` : '',
-        ].filter(Boolean).join(' · ')}.`,
-      });
-      proponer(base, 'equilibrar');
+      proponerReparto(cambiosMeta);
       return;
     }
     const entendidas = interpretarDisponibilidad(texto, equipo, { semana });
@@ -110,8 +107,10 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
 
   const aplicar = (abrirEditor = false) => {
     const { schedule, saturdaySpecial, sundayMonday } = propuesta.semana;
-    onGuardar({ schedule, saturdaySpecial, sundayMonday, meta: propuesta.base.meta });
-    setMensaje({ tipo: 'ok', texto: `Planning reajustado: ${propuesta.cambios.length} ${propuesta.cambios.length === 1 ? 'tarea cambia' : 'tareas cambian'} de persona.` });
+    onGuardar({ schedule, saturdaySpecial, sundayMonday, meta: { ...semana.meta, ...(propuesta.cambiosReparto || { disponibilidad: propuesta.base.meta?.disponibilidad }) } });
+    setMensaje({ tipo: 'ok', texto: propuesta.cambios.length
+      ? `Planning reajustado: ${propuesta.cambios.length} ${propuesta.cambios.length === 1 ? 'tarea cambia' : 'tareas cambian'} de persona.`
+      : 'Criterios de reparto aplicados.' });
     setPropuesta(null);
     if (abrirEditor && onModificar) onModificar();
   };
@@ -215,9 +214,7 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
                   const maxPersonasLogistica = Number(e.target.value);
                   const nuevosLimites = { ...limites, ...(maxPersonasLogistica > 0 ? { maxPersonasLogistica } : {}) };
                   if (!maxPersonasLogistica) delete nuevosLimites.maxPersonasLogistica;
-                  const base = { ...semana, meta: { ...semana.meta, limites: nuevosLimites } };
-                  guardarMeta({ limites: nuevosLimites });
-                  proponer(base, 'equilibrar');
+                  proponerReparto({ limites: nuevosLimites });
                 }}
               >
                 {OPCIONES_MAX_LOGISTICA.map(n => <option key={n} value={n}>{n === 0 ? 'Todo el equipo' : `Máx. ${n} de logística`}</option>)}
@@ -234,12 +231,8 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
                 {personasElegidas.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      const base = { ...semana, meta: { ...semana.meta, personasElegidas: [] } };
-                      guardarMeta({ personasElegidas: [] });
-                      proponer(base, 'equilibrar');
-                    }}
-                    className="text-[11px] font-semibold text-amber-300 hover:underline"
+                    onClick={() => proponerReparto({ personasElegidas: [] })}
+                    className="min-h-11 text-xs font-semibold text-amber-300 hover:underline"
                   >
                     Usar todo el equipo
                   </button>
@@ -254,7 +247,7 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
                       type="button"
                       aria-pressed={activa}
                       onClick={() => alternarPersona(w.name)}
-                      className={`rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      className={`min-h-11 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors motion-reduce:transition-none ${
                         activa
                           ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
                           : personasElegidas.length > 0

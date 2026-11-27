@@ -1,4 +1,4 @@
-import { parecidoNombre } from './nombresTrabajadores';
+import { mismoNombre, parecidoNombre } from './nombresTrabajadores';
 import { aMinutos } from './horarios';
 
 // Lo que el admin dice del equipo para UNA semana: "Tomás no puede el jueves",
@@ -36,7 +36,7 @@ export function personasElegidasDe(semana) {
 export function equipoParaReparto(equipo = [], semana = null) {
   const elegidas = personasElegidasDe(semana);
   const maxLog = limitesDe(semana).maxPersonasLogistica || 0;
-  let lista = elegidas.length ? equipo.filter(p => elegidas.some(n => parecidoNombre(n, p?.name) >= 2)) : [...equipo];
+  let lista = elegidas.length ? equipo.filter(p => elegidas.some(n => mismoNombre(n, p?.name))) : [...equipo];
   if (maxLog > 0) {
     let usados = 0;
     lista = lista.filter(p => {

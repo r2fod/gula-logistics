@@ -157,6 +157,15 @@ describe('ScheduleTab — marcar tareas de sábado, domingo y lunes', () => {
     expect(onToggleTask).toHaveBeenCalledWith('sabado', 0);
   });
 
+  it('muestra los eventos del sábado en las mismas tarjetas que los otros días y conserva el vehículo', () => {
+    const week = conBodas();
+    week.saturdaySpecial.weddings[0] = { ...week.saturdaySpecial.weddings[0], event: 'Rodaje Faro', details: 'Preparar rodaje' };
+    renderTab(week);
+    expect(screen.queryByText('Día Clave')).not.toBeInTheDocument();
+    expect(screen.getByText('Rodaje Faro')).toBeInTheDocument();
+    expect(screen.getByText('Preparar rodaje').closest('li')).toHaveTextContent('Camión Uno');
+  });
+
   it('también con el teclado (Enter y Espacio) y diciendo si está marcada', () => {
     const onToggleTask = vi.fn();
     render(<ScheduleTab activeWeekData={semana([{ ...tareas[0], completed: true }, tareas[1]])} workersList={[]} onToggleTask={onToggleTask} />);

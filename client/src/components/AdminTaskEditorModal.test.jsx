@@ -132,9 +132,10 @@ describe('AdminTaskEditorModal — el evento también se elige el sábado y en d
 
   it('BUG evitado: el sábado tampoco: ahora el evento se guarda en su campo, sin tocar lo demás', () => {
     abrir();
-    const sabado = document.getElementById('editor-day-saturday') || document.body;
-    const campo = sabado.querySelector('input[placeholder^="A qué boda o evento pertenece"]');
+    const sabado = document.getElementById('editor-day-sabado');
+    const campo = sabado.querySelector('input[aria-label="Evento"]');
     expect(campo).not.toBeNull();
+    expect(sabado.querySelector('textarea[aria-label="Descripción de la tarea"]')).toHaveValue('Montaje');
     fireEvent.click(botonDe(campo.closest('div').parentElement, 'Boda Ana y Luis'));
     guardar();
     expect(guardado.saturdaySpecial.weddings[0]).toMatchObject({ location: 'Finca Sur', details: 'Montaje', event: 'Boda Ana y Luis' });

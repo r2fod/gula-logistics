@@ -13,7 +13,7 @@ export default function CampoEvento({ valor = '', eventos = [], onCambiar, place
 
   return (
     <div>
-      <label className="text-[11px] text-slate-400 uppercase font-bold mb-1 block">Evento (Ej: Boda Ana y Luis) — si es de varios, sepáralos con +</label>
+      <label className="text-xs text-slate-300 font-semibold mb-1 block">Evento · separa varios con +</label>
       <div className="relative">
         <div className="flex flex-nowrap overflow-x-auto gap-2 mb-2 w-full pb-2 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden snap-x">
           {botones.map((nombre) => {
@@ -24,7 +24,7 @@ export default function CampoEvento({ valor = '', eventos = [], onCambiar, place
                 type="button"
                 aria-pressed={puesto}
                 onClick={() => alternar(nombre)}
-                className={`shrink-0 px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold border transition-colors snap-start ${
+                className={`min-h-11 shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors motion-reduce:transition-none snap-start ${
                   puesto ? 'bg-amber-500 border-amber-500 text-slate-950 shadow-md shadow-amber-500/20' : 'bg-slate-900/80 border-slate-700/50 text-slate-300 hover:text-white hover:bg-slate-800'
                 }`}
               >

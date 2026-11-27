@@ -9,7 +9,7 @@ export default function TarjetaDia({ titulo, insignia = null, colorInsignia = 't
     <div className={`bg-slate-900/90 border border-slate-800/90 rounded-3xl p-4 sm:p-5 shadow-xl backdrop-blur-xl flex flex-col justify-between space-y-4 h-full ${className}`}>
       <div className="flex-1 flex flex-col">
         <div className="flex flex-wrap items-center justify-between gap-y-2 gap-x-2 mb-4 pb-3 border-b border-slate-800/80">
-          <h3 className="font-extrabold text-white text-base flex items-center gap-2 font-outfit whitespace-nowrap shrink-0">
+          <h3 className="font-extrabold text-white text-base flex items-center gap-2 min-w-0 break-words font-outfit">
             <Calendar className="text-amber-400 w-4 h-4 shrink-0" /> {titulo}
           </h3>
           {insignia && (

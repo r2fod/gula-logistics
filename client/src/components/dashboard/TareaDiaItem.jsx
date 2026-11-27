@@ -8,8 +8,9 @@ import { mismoNombre } from '../../data/nombresTrabajadores';
 // `filtro` es el nombre de la persona elegida arriba (resalta sus tareas y apaga las
 // demás); `alPulsar` la hace pulsable para marcarla o desmarcarla (sin él es solo lectura,
 // como las del lunes de la víspera, que se marcan en su semana).
-export default function TareaDiaItem({ task, hecha, filtro = null, alPulsar = null }) {
-  const texto = typeof task === 'object' ? task.text : task;
+export default function TareaDiaItem({ task, hecha, filtro = null, alPulsar = null, mostrarLugarYVehiculo = false }) {
+  const texto = typeof task === 'object' ? (task.text || task.details || task.location) : task;
+  const sitioYVehiculo = mostrarLugarYVehiculo && [task?.location !== texto && task?.location, task?.truck].filter(Boolean).join(' · ');
   const asignados = typeof task === 'object' && Array.isArray(task.assigned) ? task.assigned : [];
   const coincide = !filtro || asignados.some(nombre => mismoNombre(nombre, filtro));
 
@@ -39,7 +40,8 @@ export default function TareaDiaItem({ task, hecha, filtro = null, alPulsar = nu
         <div className={hecha ? 'line-through' : ''}>
           <TaskTextWithEvent text={texto} event={typeof task === 'object' ? task.event : undefined} />
         </div>
-        
+        {sitioYVehiculo && <p className="mt-1 text-xs text-slate-400">{sitioYVehiculo}</p>}
+
         {(typeof task === 'object' && (task.timeFrame || (task.completedAt && hecha))) && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             {task.timeFrame && (

@@ -54,10 +54,15 @@ describe('DisponibilidadSemana', () => {
     const onGuardar = vi.fn();
     render(<DisponibilidadSemana semana={semana} equipo={equipo} esBorrador onGuardar={onGuardar} />);
     fireEvent.click(screen.getByRole('button', { name: 'Luis' }));
-    expect(onGuardar).toHaveBeenCalledWith({ meta: expect.objectContaining({ personasElegidas: ['Luis'] }) });
+    expect(onGuardar).not.toHaveBeenCalled();
     expect(screen.getByText(/entra Luis/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Máximo personas logística'), { target: { value: '1' } });
-    expect(onGuardar).toHaveBeenCalledWith({ meta: expect.objectContaining({ limites: { maxHorasDia: 9, descansoMinHoras: 12, maxPersonasLogistica: 1 } }) });
+    expect(onGuardar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    expect(onGuardar).toHaveBeenCalledTimes(1);
+    const guardado = onGuardar.mock.calls[0][0];
+    expect(guardado.meta).toMatchObject({ personasElegidas: ['Luis'], limites: { maxPersonasLogistica: 1 } });
+    expect(guardado.schedule.jueves.tasks[0].assigned).toEqual(['Luis']);
   });
 });

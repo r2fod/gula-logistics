@@ -7,13 +7,13 @@ import SelectorPosicion from './ui/SelectorPosicion';
 import { Input, Selector } from './ui/Campo';
 import { enlaceMaps } from '../data/mapas';
 import EventoYTarea from './editor/EventoYTarea';
-import CampoEvento from './editor/CampoEvento';
 import SelectorCamion from './editor/SelectorCamion';
 import SelectorEquipo from './editor/SelectorEquipo';
 import CabeceraEditor from './editor/CabeceraEditor';
 import FleetManagerModal from './FleetManagerModal';
 
-const days = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes'];
+const days = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+const datosDelDia = (semana, dia) => dia === 'sabado' ? semana.saturdaySpecial : semana.schedule?.[dia];
 
 // El campo de horario era texto libre ("9:30 - 10:30", "10:00-14:00",
 // "13:00-16:00"...) — de ahí salían la mayoría de horas mal formateadas o
@@ -99,8 +99,7 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
   }
 
   const availableDays = localWeek ? [
-    ...days.filter(d => localWeek.schedule && localWeek.schedule[d]),
-    ...(localWeek.saturdaySpecial ? ['sabado'] : []),
+    ...days.filter(d => datosDelDia(localWeek, d)),
     ...(localWeek.sundayMonday ? ['sundayMonday'] : [])
   ] : [];
   const diaActivo = availableDays.length > 0 && !availableDays.includes(activeDayId) ? availableDays[0] : activeDayId;
@@ -110,8 +109,7 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
     if (!container || !isOpen || !localWeek) return;
 
     const diasDisponibles = [
-      ...days.filter(d => localWeek.schedule && localWeek.schedule[d]),
-      ...(localWeek.saturdaySpecial ? ['sabado'] : []),
+      ...days.filter(d => datosDelDia(localWeek, d)),
       ...(localWeek.sundayMonday ? ['sundayMonday'] : [])
     ];
 
@@ -166,9 +164,11 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
     setLocalWeek(prev => {
       const list = [...getTaskListForDay(prev, dayKey)];
       const task = list[taskIndex];
-      list[taskIndex] = typeof task === 'string'
-        ? { text: newValue, timeFrame: '', mapsUrl: '' }
-        : { ...task, text: newValue };
+      list[taskIndex] = dayKey === 'sabado'
+        ? { ...task, details: newValue }
+        : typeof task === 'string'
+          ? { text: newValue, timeFrame: '', mapsUrl: '' }
+          : { ...task, text: newValue };
       return { ...prev, ...buildTaskListPatch(prev, dayKey, list) };
     });
   };
@@ -204,7 +204,8 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
   const handleAddTask = (dayKey) => {
     setLocalWeek(prev => {
       if (!prev) return prev;
-      const newTask = { text: "Nueva Tarea", timeFrame: "", mapsUrl: "", location: "", phone: "", truck: "", assigned: [] };
+      const descripcion = dayKey === 'sabado' ? { details: "Nueva tarea", event: "" } : { text: "Nueva tarea" };
+      const newTask = { ...descripcion, timeFrame: "", mapsUrl: "", location: "", phone: "", truck: "", assigned: [] };
       const list = [...getTaskListForDay(prev, dayKey), newTask];
       return { ...prev, ...buildTaskListPatch(prev, dayKey, list) };
     });
@@ -230,67 +231,6 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
     });
   };
 
-  const handleAddWedding = () => {
-    setLocalWeek(prev => {
-      if (!prev) return prev;
-      const newWedding = {
-        location: "Nueva Finca / Boda",
-        truck: "Camión Gula",
-        details: "",
-        timeFrame: "",
-        mapsUrl: "",
-        phone: "",
-        assigned: []
-      };
-      const saturday = prev.saturdaySpecial || { title: "Sábado — Eventos Simultáneos", weddings: [] };
-      return {
-        ...prev,
-        saturdaySpecial: {
-          ...saturday,
-          weddings: [...(saturday.weddings || []), newWedding]
-        }
-      };
-    });
-  };
-
-  const handleDeleteWedding = (weddingIndex) => {
-    setLocalWeek(prev => {
-      if (!prev?.saturdaySpecial?.weddings) return prev;
-      const weddings = [...prev.saturdaySpecial.weddings];
-      weddings.splice(weddingIndex, 1);
-      return {
-        ...prev,
-        saturdaySpecial: {
-          ...prev.saturdaySpecial,
-          weddings
-        }
-      };
-    });
-  };
-
-  const handleMoveWeddingTo = (weddingIndex, targetIndex) => {
-    setLocalWeek(prev => {
-      if (!prev?.saturdaySpecial?.weddings) return prev;
-      const weddings = [...prev.saturdaySpecial.weddings];
-      if (targetIndex < 0 || targetIndex >= weddings.length || targetIndex === weddingIndex) return prev;
-      const [moved] = weddings.splice(weddingIndex, 1);
-      weddings.splice(targetIndex, 0, moved);
-      return {
-        ...prev,
-        saturdaySpecial: { ...prev.saturdaySpecial, weddings }
-      };
-    });
-  };
-
-  const handleWeddingChange = (weddingIndex, field, newValue) => {
-    const updated = { ...localWeek };
-    updated.saturdaySpecial.weddings[weddingIndex][field] = newValue;
-    if (field === 'location') {
-      updated.saturdaySpecial.weddings[weddingIndex].mapsUrl = buildMapsUrl(newValue);
-    }
-    setLocalWeek(updated);
-  };
-
   // Toggle a worker in/out of a task's or wedding's `assigned` list — this is
   // what actually assigns "who does this", vs. it just being free text.
   const toggleAssignedWorker = (dayKey, taskIndex, workerName) => {
@@ -302,14 +242,6 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
       list[taskIndex] = typeof task === 'string' ? { text: task, assigned: next } : { ...task, assigned: next };
       return { ...prev, ...buildTaskListPatch(prev, dayKey, list) };
     });
-  };
-
-  const toggleAssignedWedding = (weddingIndex, workerName) => {
-    const updated = { ...localWeek };
-    const wedding = updated.saturdaySpecial.weddings[weddingIndex];
-    const current = Array.isArray(wedding.assigned) ? wedding.assigned : [];
-    wedding.assigned = current.includes(workerName) ? current.filter(n => n !== workerName) : [...current, workerName];
-    setLocalWeek(updated);
   };
 
   // Un vehículo nuevo desde el selector de camión: entra en la flota de esta semana y se
@@ -352,7 +284,7 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
             <span>Lunes (Víspera) ⏪</span>
           </button>
         )}
-        {days.filter(d => localWeek.schedule[d]).map(d => {
+        {days.filter(d => datosDelDia(localWeek, d)).map(d => {
           const isActive = diaActivo === d;
           return (
             <button
@@ -368,29 +300,10 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
               {isActive && (
                 <span className="w-1.5 h-1.5 rounded-full bg-slate-950 animate-ping"></span>
               )}
-              <span>{localWeek.schedule[d].title || d}</span>
+              <span>{d === 'sabado' ? 'Sábado' : datosDelDia(localWeek, d).title || d}</span>
             </button>
           );
         })}
-        {localWeek.saturdaySpecial && (() => {
-          const isActive = diaActivo === 'sabado';
-          return (
-            <button
-              type="button"
-              onClick={() => scrollToDay('sabado')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap flex items-center gap-1.5 border active:scale-95 ${
-                isActive
-                  ? 'bg-gradient-to-r from-rose-500 to-rose-600 text-white border-rose-300 shadow-lg shadow-rose-500/30 ring-2 ring-rose-400/50 scale-105'
-                  : 'bg-rose-950/30 hover:bg-rose-950/60 text-rose-300 border-rose-900/40'
-              }`}
-            >
-              {isActive && (
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span>
-              )}
-              <span>Sábado 👑</span>
-            </button>
-          );
-        })()}
         {localWeek.sundayMonday && (() => {
           const isActive = diaActivo === 'sundayMonday';
           return (
@@ -421,7 +334,7 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
           return (
             <details className="bg-slate-950/50 rounded-2xl border border-slate-800 mt-3">
               <summary className="cursor-pointer px-4 py-3 text-xs font-extrabold text-amber-300">
-                <Users className="w-3.5 h-3.5 inline-block align-[-2px] mr-1" aria-hidden="true" />Pax por boda/evento (para repartir costes)
+                <Users className="w-3.5 h-3.5 inline-block align-[-2px] mr-1" aria-hidden="true" />Pax por evento (para repartir costes)
               </summary>
               <div className="px-4 pb-4 space-y-2">
                 <p className="text-[11px] text-slate-500">
@@ -452,8 +365,10 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
         
         {/* Normal Days */}
         {days.map(dayKey => {
-          if (!localWeek.schedule[dayKey]) return null;
-          const currentTasks = localWeek.schedule[dayKey].tasks || [];
+          const dia = datosDelDia(localWeek, dayKey);
+          if (!dia) return null;
+          const currentTasks = getTaskListForDay(localWeek, dayKey);
+          const tituloDia = dia.title || (dayKey === 'sabado' ? 'Sábado' : dayKey);
 
           return (
             <div key={dayKey} id={`editor-day-${dayKey}`} className="bg-slate-950/50 rounded-2xl border border-slate-800 shadow-lg scroll-mt-2 first:mt-4">
@@ -462,7 +377,7 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
                 <div className="flex items-center gap-2 min-w-0">
                   <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
                   <h4 className="text-sm font-extrabold text-amber-400 capitalize truncate font-outfit">
-                    {localWeek.schedule[dayKey].title}
+                    {tituloDia}
                   </h4>
                   <span className="text-[11px] font-bold bg-slate-950 text-slate-400 px-2 py-0.5 rounded-md border border-slate-800 shrink-0">
                     {currentTasks.length} {currentTasks.length === 1 ? 'tarea' : 'tareas'}
@@ -504,7 +419,7 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
                       <div className="mb-4 flex items-center gap-3">
                       <div className="flex-1 min-w-0 space-y-2">
                         <EventoYTarea
-                          tarea={task}
+                          tarea={dayKey === 'sabado' ? { ...task, text: task.details || '', event: task.event ?? '' } : task}
                           eventos={eventosDeLaSemana}
                           onCambiarTexto={(texto) => handleTaskChange(dayKey, idx, texto)}
                           onCambiarEvento={(evento) => handleTaskMetadataChange(dayKey, idx, 'event', evento)}
@@ -593,163 +508,12 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
                   className="w-full py-2.5 px-3 border border-dashed border-slate-700/80 hover:border-amber-500/60 rounded-xl text-xs font-semibold text-slate-400 hover:text-amber-300 hover:bg-amber-500/5 transition-all flex items-center justify-center gap-1.5 group mt-1"
                 >
                   <Plus className="w-4 h-4 text-slate-500 group-hover:text-amber-400 transition-colors" />
-                  <span>+ Añadir Tarea al final de {localWeek.schedule[dayKey].title}</span>
+                  <span>+ Añadir Tarea al final de {tituloDia}</span>
                 </button>
               </div>
             </div>
           );
         })}
-
-        {/* Saturday */}
-        {localWeek.saturdaySpecial && (
-          <div id="editor-day-sabado" className="bg-slate-950/50 rounded-2xl border border-rose-900/40 shadow-lg scroll-mt-2 first:mt-4">
-            {/* STICKY SATURDAY HEADER */}
-            <div className="sticky top-0 z-20 bg-slate-900 px-4 py-3 border-b border-rose-900/40 rounded-t-2xl flex items-center justify-between shadow-md">
-              <div className="flex items-center gap-2 min-w-0">
-                <Calendar className="w-4 h-4 text-rose-400 shrink-0" />
-                <h4 className="text-sm font-extrabold text-rose-400 truncate font-outfit">
-                  {localWeek.saturdaySpecial.title}
-                </h4>
-                <span className="text-[11px] font-bold bg-slate-950 text-slate-400 px-2 py-0.5 rounded-md border border-slate-800 shrink-0">
-                  {(n => `${n} ${n === 1 ? 'evento' : 'eventos'}`)((localWeek.saturdaySpecial.weddings || []).length)}
-                </span>
-              </div>
-              <button 
-                type="button"
-                onClick={handleAddWedding}
-                className="text-xs bg-rose-500 hover:bg-rose-400 text-white font-extrabold px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-md shadow-rose-500/20 active:scale-95 transition-all shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" /> Añadir Evento
-              </button>
-            </div>
-
-            <div className="p-1.5 sm:p-4 space-y-3">
-              {(localWeek.saturdaySpecial.weddings || []).map((w, idx) => {
-                const isActiveWedding = w.active !== false;
-                return (
-                <div key={idx} className={`relative bg-slate-900 border rounded-xl p-2 sm:p-3 transition-all ${
-                  isActiveWedding ? 'border-slate-800' : 'border-slate-800 opacity-50 grayscale hover:grayscale-0'
-                }`}>
-                  <div className="mb-2 flex justify-end">
-                    <SelectorPosicion 
-                      currentIndex={idx} 
-                      totalItems={(localWeek.saturdaySpecial.weddings || []).length} 
-                      onChange={(targetIndex) => handleMoveWeddingTo(idx, targetIndex)}
-                    />
-                  </div>
-                  
-                  <div className="flex-1 min-w-0 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-[11px] text-slate-400 uppercase font-bold mb-1 block">Ubicación / Finca</label>
-                        <Input 
-                          type="text" 
-                          value={w.location} 
-                          onChange={(e) => handleWeddingChange(idx, 'location', e.target.value)}
-                          tamano="xs" acento="rose" borde="marcado"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-slate-400 uppercase font-bold mb-1 block">Camión</label>
-                        <Input 
-                          type="text" 
-                          value={w.truck} 
-                          onChange={(e) => handleWeddingChange(idx, 'truck', e.target.value)}
-                          tamano="xs" acento="rose" borde="marcado"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-slate-400 uppercase font-bold mb-1 block">Logística (Asignados / Notas)</label>
-                      <Input 
-                        type="text" 
-                        value={w.details} 
-                        onChange={(e) => handleWeddingChange(idx, 'details', e.target.value)}
-                        tamano="xs" acento="rose" borde="marcado"
-                      />
-                    </div>
-                    <CampoEvento
-                      valor={w.event || ''}
-                      eventos={eventosDeLaSemana}
-                      onCambiar={(evento) => handleWeddingChange(idx, 'event', evento)}
-                      placeholder="A qué boda o evento pertenece (para el coste por evento)"
-                    />
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-[11px] text-slate-400 uppercase font-bold mb-1 block">Horario</label>
-                        <TimeRangeEditor
-                          value={w.timeFrame || ''}
-                          onChange={(v) => handleWeddingChange(idx, 'timeFrame', v)}
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-slate-400 uppercase font-bold mb-1 block">Teléfono</label>
-                        <Input
-                          type="tel"
-                          value={w.phone || ''}
-                          onChange={(e) => handleWeddingChange(idx, 'phone', e.target.value)}
-                          tamano="xs" acento="rose" borde="marcado"
-                        />
-                      </div>
-                    </div>
-                    {w.mapsUrl && (
-                      <a href={w.mapsUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-blue-400 hover:text-blue-300 underline inline-block">
-                        📍 Abrir en Google Maps
-                      </a>
-                    )}
-                    <div>
-                      <label className="text-[11px] text-slate-400 uppercase font-bold mb-1 block">Asignar a</label>
-                      <SelectorEquipo
-                        equipo={workersList} onAddWorker={onAddWorker}
-                        asignados={Array.isArray(w.assigned) ? w.assigned : []}
-                        onAlternar={(workerName) => toggleAssignedWedding(idx, workerName)}
-                      />
-                    </div>
-                  </div>
-
-
-                  <div className="flex items-center gap-2 mt-2">
-                    <button
-                      type="button"
-                      onClick={() => handleWeddingChange(idx, 'active', !isActiveWedding)}
-                      className={`p-1.5 flex-1 rounded-xl border transition-colors flex items-center justify-center gap-1.5 text-xs font-bold ${
-                        isActiveWedding 
-                          ? 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-                          : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
-                      }`}
-                    >
-                      {isActiveWedding ? (
-                        <><EyeOff className="w-4 h-4" /> <span>Desactivar</span></>
-                      ) : (
-                        <><Eye className="w-4 h-4" /> <span>Activar</span></>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteWedding(idx)}
-                      className="p-1.5 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-xl border border-rose-500/20 transition-colors shrink-0 flex items-center justify-center"
-                      title="Eliminar evento"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )
-              })}
-
-              {/* Bottom Add Wedding Button */}
-              <button
-                type="button"
-                onClick={handleAddWedding}
-                className="w-full py-2.5 px-3 border border-dashed border-rose-900/60 hover:border-rose-500/60 rounded-xl text-xs font-semibold text-slate-400 hover:text-rose-300 hover:bg-rose-500/5 transition-all flex items-center justify-center gap-1.5 group mt-1"
-              >
-                <Plus className="w-4 h-4 text-rose-400" />
-                <span>+ Añadir Evento / Boda al final de Sábado</span>
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Sunday/Monday */}
         {localWeek.sundayMonday && (

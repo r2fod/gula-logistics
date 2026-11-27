@@ -360,6 +360,18 @@ describe('generarBorrador — alquileres en día festivo (cierran)', () => {
 });
 
 describe('generarBorrador — producciones (rodajes) y cumpleaños', () => {
+  it('usa la hora del rodaje de sábado y prepara cada día de una producción de varios días', () => {
+    const { week } = generar([
+      { id: 'rodaje', fecha: '2026-09-25', hasta: '2026-09-26', tipo: 'produccion', titulo: 'Rodaje Faro', pax: 30, hora: '13:00' },
+    ]);
+    expect(week.schedule.viernes.tasks.some(t => t.event === 'Rodaje Faro' && /Montaje/.test(t.text))).toBe(true);
+    const sabado = week.saturdaySpecial.weddings.filter(t => t.event === 'Rodaje Faro');
+    expect(sabado).toEqual(expect.arrayContaining([
+      expect.objectContaining({ details: expect.stringContaining('Montaje'), timeFrame: '10:00 - 12:00' }),
+      expect.objectContaining({ details: expect.stringContaining('Recogida'), timeFrame: '16:30 - 18:00' }),
+    ]));
+  });
+
   it('BUG evitado: las producciones y los cumpleaños del calendario entran como eventos (antes se ignoraban)', () => {
     const { week, resumen } = generar([
       { id: 'p', fecha: '2026-09-23', tipo: 'produccion', titulo: 'Produ Faro 40 PAX', pax: 40, hora: '13:00' },
