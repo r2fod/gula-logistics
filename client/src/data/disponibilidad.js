@@ -14,17 +14,38 @@ export const TIPOS_DISPONIBILIDAD = { no: 'No puede', descansa: 'Descansa', solo
 // Por defecto, lo del Estatuto de los Trabajadores (art. 34.3): 9 h de jornada
 // ordinaria y 12 h de descanso entre el final de una jornada y el comienzo de la
 // siguiente. Se pueden cambiar por semana (week.meta.limites).
-export const LIMITES_POR_DEFECTO = { maxHorasDia: 9, descansoMinHoras: 12 };
+export const LIMITES_POR_DEFECTO = { maxHorasDia: 9, descansoMinHoras: 12, maxPersonasLogistica: 0 };
 
 const dosDigitos = (hhmm) => { const m = aMinutos(hhmm); return m === null ? '' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 
 export function limitesDe(semana) {
   const guardados = semana?.meta?.limites || {};
   const num = (v, min, max, porDefecto) => (Number.isFinite(Number(v)) && Number(v) >= min && Number(v) <= max ? Number(v) : porDefecto);
+  const maxPersonasLogistica = num(guardados.maxPersonasLogistica, 0, 50, 0);
   return {
     maxHorasDia: num(guardados.maxHorasDia, 4, 16, LIMITES_POR_DEFECTO.maxHorasDia),
     descansoMinHoras: num(guardados.descansoMinHoras, 0, 16, LIMITES_POR_DEFECTO.descansoMinHoras),
+    ...(maxPersonasLogistica > 0 ? { maxPersonasLogistica } : {}),
   };
+}
+
+export function personasElegidasDe(semana) {
+  return Array.isArray(semana?.meta?.personasElegidas) ? semana.meta.personasElegidas.map(n => String(n || '').trim()).filter(Boolean) : [];
+}
+
+export function equipoParaReparto(equipo = [], semana = null) {
+  const elegidas = personasElegidasDe(semana);
+  const maxLog = limitesDe(semana).maxPersonasLogistica || 0;
+  let lista = elegidas.length ? equipo.filter(p => elegidas.some(n => parecidoNombre(n, p?.name) >= 2)) : [...equipo];
+  if (maxLog > 0) {
+    let usados = 0;
+    lista = lista.filter(p => {
+      if (/limpieza/i.test(p?.role || '')) return true;
+      usados += 1;
+      return usados <= maxLog;
+    });
+  }
+  return lista;
 }
 
 // { restriccion } si es válida, o { error } con lo que falta.

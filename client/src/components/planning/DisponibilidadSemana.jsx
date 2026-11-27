@@ -5,7 +5,7 @@ import BarraProgreso from '../ui/BarraProgreso';
 import Desplegable from '../ui/Desplegable';
 import { Input, Selector } from '../ui/Campo';
 import PropuestaAplicable from '../asistente/PropuestaAplicable';
-import { agruparRestricciones, limitesDe, OPCIONES_DIA, restriccionesDe, restriccionesDeFormulario, restriccionesDelEquipo, restriccionesEfectivas, textoGrupo, textosAgrupados, TIPOS_DISPONIBILIDAD } from '../../data/disponibilidad';
+import { agruparRestricciones, limitesDe, OPCIONES_DIA, personasElegidasDe, restriccionesDe, restriccionesDeFormulario, restriccionesDelEquipo, restriccionesEfectivas, textoGrupo, textosAgrupados, TIPOS_DISPONIBILIDAD } from '../../data/disponibilidad';
 import { interpretarDisponibilidad } from '../../data/interpretarPeticion';
 import { reajustarSemana, revisarPlanning } from '../../data/optimizadorPlanning';
 import { avisosDePropuesta } from '../../data/diffSemana';
@@ -14,6 +14,7 @@ import { formatearHoras } from '../../data/formatoFinanciero';
 
 const OPCIONES_HORAS = [8, 9, 10, 11, 12];
 const OPCIONES_DESCANSO = [8, 10, 11, 12];
+const OPCIONES_MAX_LOGISTICA = [0, 1, 2, 3, 4, 5, 6];
 const FORM_VACIO = { persona: '', dia: 'semana', tipo: 'no', desde: '', hasta: '' };
 
 // Qué puede cada persona esta semana y cuántas horas hace (solo admin, en el Cuadrante).
@@ -31,6 +32,15 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
   const restricciones = restriccionesDe(semana); // las de esta semana (se pueden quitar aquí)
   const fijas = restriccionesDelEquipo(equipo); // las de la ficha de cada persona
   const limites = limitesDe(semana);
+  const personasElegidas = personasElegidasDe(semana);
+  const alternarPersona = (nombre) => {
+    const actual = personasElegidas.includes(nombre)
+      ? personasElegidas.filter(n => n !== nombre)
+      : [...personasElegidas, nombre];
+    const base = { ...semana, meta: { ...semana.meta, personasElegidas: actual } };
+    guardarMeta({ personasElegidas: actual });
+    proponer(base, 'equilibrar');
+  };
   const incumple = useMemo(() => revisarPlanning(semana, { restricciones: restriccionesEfectivas(semana, equipo), limites: limitesDe(semana) }), [semana, equipo]);
   const horas = useMemo(() => estimarHorasPlanning(semana, equipo).porPersona, [semana, equipo]);
   const maxHoras = Math.max(1, ...horas.map(p => p.horas));
@@ -173,7 +183,71 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
                 {OPCIONES_DESCANSO.map(h => <option key={h} value={h}>{h} h</option>)}
               </Selector>
             </label>
+            <label className="flex items-center gap-2">
+              <span className="whitespace-nowrap">Máximo personas logística</span>
+              <Selector
+                id="disp-max-logistica"
+                tamano="xs"
+                className="w-auto"
+                value={limites.maxPersonasLogistica || 0}
+                onChange={(e) => {
+                  const maxPersonasLogistica = Number(e.target.value);
+                  const nuevosLimites = { ...limites, ...(maxPersonasLogistica > 0 ? { maxPersonasLogistica } : {}) };
+                  if (!maxPersonasLogistica) delete nuevosLimites.maxPersonasLogistica;
+                  const base = { ...semana, meta: { ...semana.meta, limites: nuevosLimites } };
+                  guardarMeta({ limites: nuevosLimites });
+                  proponer(base, 'equilibrar');
+                }}
+              >
+                {OPCIONES_MAX_LOGISTICA.map(n => <option key={n} value={n}>{n === 0 ? 'Todo el equipo' : `Máx. ${n} de logística`}</option>)}
+              </Selector>
+            </label>
           </div>
+
+          {equipo.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Equipo para el reparto {personasElegidas.length > 0 ? `(${personasElegidas.length} elegidas)` : '(todos)'}
+                </p>
+                {personasElegidas.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const base = { ...semana, meta: { ...semana.meta, personasElegidas: [] } };
+                      guardarMeta({ personasElegidas: [] });
+                      proponer(base, 'equilibrar');
+                    }}
+                    className="text-[11px] font-semibold text-amber-300 hover:underline"
+                  >
+                    Usar todo el equipo
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Elegir personas para el reparto">
+                {equipo.map(w => {
+                  const activa = personasElegidas.includes(w.name);
+                  return (
+                    <button
+                      key={w.name}
+                      type="button"
+                      aria-pressed={activa}
+                      onClick={() => alternarPersona(w.name)}
+                      className={`rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        activa
+                          ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                          : personasElegidas.length > 0
+                            ? 'border-slate-800 bg-slate-950/60 text-slate-500 hover:border-slate-700 hover:text-slate-300'
+                            : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      {w.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {horas.length > 0 && (
             <div className="space-y-1.5">

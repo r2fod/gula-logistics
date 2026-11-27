@@ -12,12 +12,14 @@ describe('SemanaBorradorBanner', () => {
     expect(screen.getByText('Falta gente el martes')).toBeInTheDocument();
   });
 
-  it('el admin puede aceptar y regenerar', () => {
-    const aceptar = vi.fn(); const regenerar = vi.fn();
-    render(<SemanaBorradorBanner week={semana} adminUnlocked onAceptar={aceptar} onRegenerar={regenerar} />);
+  it('el admin puede aceptar, ver/modificar borrador y regenerar', () => {
+    const aceptar = vi.fn(); const revisar = vi.fn(); const regenerar = vi.fn();
+    render(<SemanaBorradorBanner week={semana} adminUnlocked onAceptar={aceptar} onRevisar={revisar} onRegenerar={regenerar} />);
     fireEvent.click(screen.getByRole('button', { name: /Aceptar y activar/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Ver y modificar borrador/ }));
     fireEvent.click(screen.getByRole('button', { name: /Regenerar desde el calendario/ }));
     expect(aceptar).toHaveBeenCalledTimes(1);
+    expect(revisar).toHaveBeenCalledTimes(1);
     expect(regenerar).toHaveBeenCalledTimes(1);
   });
 

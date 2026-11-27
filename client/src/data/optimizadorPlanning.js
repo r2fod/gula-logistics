@@ -16,7 +16,7 @@ import { mismoNombre, parecidoNombre } from './nombresTrabajadores';
 import { esTareaActiva, getWeekRange, resolveTaskDate } from './taskPlanning';
 import { getWeddingTaskName } from './eventNaming';
 import { formatearHoras } from './formatoFinanciero';
-import { DIAS_SEMANA as DIAS, LIMITES_POR_DEFECTO, NOMBRE_DIA, restriccionQueBloquea, textoRestriccion } from './disponibilidad';
+import { DIAS_SEMANA as DIAS, equipoParaReparto, LIMITES_POR_DEFECTO, NOMBRE_DIA, restriccionQueBloquea, textoRestriccion } from './disponibilidad';
 import { tramoDeHorario } from './horarios';
 import { candidatosDePerfil, clasificarEquipo, esBackup as marcadoBackup } from './equipoRoles';
 
@@ -211,7 +211,9 @@ export function revisarPlanning(semana, { restricciones = [], limites = LIMITES_
 export function reajustarSemana(semana, { equipo = [], restricciones = [], limites = LIMITES_POR_DEFECTO, ahora = new Date(), modo = 'reparar' } = {}) {
   const rango = getWeekRange(semana, ahora);
   if (!rango) return { error: 'No se pueden leer las fechas de la semana (meta.dateRange).' };
-  const pools = clasificarEquipo(equipo);
+  const equipoActivo = equipoParaReparto(equipo, semana);
+  const nombresActivos = new Set(equipoActivo.map(p => p.name));
+  const pools = clasificarEquipo(equipoActivo);
   const todas = tareasDelPlanning(semana);
   const empezada = (t) => {
     const fecha = resolveTaskDate(rango, t.dia);
@@ -227,14 +229,14 @@ export function reajustarSemana(semana, { equipo = [], restricciones = [], limit
   libres.forEach(t => {
     const [a, b] = [DIA_IDX[t.dia] * 1440 + t.ini, DIA_IDX[t.dia] * 1440 + t.fin];
     quedan[t.clave] = modo === 'reparar' ? t.asignados.filter(p => {
-      const puede = !restriccionQueBloquea(restricciones, p, t.dia, t.ini, t.fin) && !(ocupado.get(p) || []).some(([x, y]) => a < y && x < b);
+      const puede = nombresActivos.has(p) && !restriccionQueBloquea(restricciones, p, t.dia, t.ini, t.fin) && !(ocupado.get(p) || []).some(([x, y]) => a < y && x < b);
       if (puede) { if (!ocupado.has(p)) ocupado.set(p, []); ocupado.get(p).push([a, b]); }
       return puede;
     }) : [];
   });
 
   const { asignados, avisos } = asignarEquipo({
-    equipo, restricciones, limites,
+    equipo: equipoActivo, restricciones, limites,
     fijas: fijas.map(t => ({ clave: t.clave, dia: t.dia, ini: t.ini, fin: t.fin, personas: t.asignados })),
     tareas: libres.map(t => ({
       clave: t.clave, dia: t.dia, ini: t.ini, fin: t.fin, etiqueta: etiquetaDe(t),

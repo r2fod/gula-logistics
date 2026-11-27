@@ -4,7 +4,7 @@
 // acepta (ver el banner de PartnerDashboardView).
 import { aIso, martesDeSemana, sumarDias, weekIdParaInicio } from './fechasSemana';
 import { parseWeekRange, isWeekFinished } from './taskPlanning';
-import { limitesDe, restriccionesDe } from './disponibilidad';
+import { limitesDe, personasElegidasDe, restriccionesDe } from './disponibilidad';
 
 
 // Cuántos días por delante puede empezar la semana siguiente para abrirla ya, cuando la actual ha terminado.
@@ -102,11 +102,14 @@ export async function anticiparSemanas({ semanas, hoy = new Date(), roster = [],
     const { week, resumen } = generarBorrador({
       inicio, apuntes: lectura.apuntes, roster, plantilla, nombre: nombreParaBorrador, ahora: hoy,
       restricciones: restriccionesDe(existingWeek),
+      personasElegidas: personasElegidasDe(existingWeek),
       ...(existingWeek?.meta?.limites ? { limites: limitesDe(existingWeek) } : {}),
     });
     if (resumen.eventos === 0 && resumen.alquileres === 0) { omitidas.push({ inicio, motivo: 'sin eventos ni alquileres en el calendario' }); continue; }
     
-    const r = await crearBorrador(weekId, { ...week, id: weekId }, reemplazar);
+    const alquileresRevisados = existingWeek?.meta?.alquileresRevisados;
+    const meta = alquileresRevisados ? { ...week.meta, alquileresRevisados } : week.meta;
+    const r = await crearBorrador(weekId, { ...week, meta, id: weekId }, reemplazar);
     if (r?.ok) creadas.push({ weekId, name: r.name || week.name, dateRange: week.meta.dateRange, resumen });
     else omitidas.push({ inicio, motivo: r?.existe ? 'ya existe' : `no se pudo guardar${r?.status ? ` (${r.status})` : ''}` });
   }

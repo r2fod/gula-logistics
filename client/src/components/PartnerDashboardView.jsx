@@ -18,6 +18,7 @@ import AvisoDeshacerIa from './panel/AvisoDeshacerIa';
 import BackgroundAnimation from './BackgroundAnimation';
 import AvisoTurnosLargos from './dashboard/fichajes/AvisoTurnosLargos';
 import AvisoFestivos from './planning/AvisoFestivos';
+import RecordatoriosAlquiler from './planning/RecordatoriosAlquiler';
 import AvisoSinTarifa from './equipo/AvisoSinTarifa';
 import SemanaBorradorBanner from './SemanaBorradorBanner';
 import RevisionIaBorrador from './panel/RevisionIaBorrador';
@@ -220,7 +221,7 @@ export default function PartnerDashboardView({
   // Siempre sobre la semana activa: lo que tenga estado propio de una semana (propuestas,
   // revisiones) lleva `key={activeWeekId}` para no aplicarse a otra al cambiar de semana.
   const actualizarSemana = (_weekId, partialUpdate) => {
-    if (onUpdateWeek) onUpdateWeek({ ...activeWeekData, ...partialUpdate });
+    return onUpdateWeek?.({ ...activeWeekData, ...partialUpdate });
   };
 
   const acciones = crearAcciones(
@@ -299,6 +300,10 @@ export default function PartnerDashboardView({
             if (onUpdateWeek) onUpdateWeek({ ...activeWeekData, meta: { ...metaSinAvisos, status: 'Operativa Activa', aceptadaEl: new Date().toISOString() } });
           }}
           onRegenerar={onRegenerateDraft ? () => onRegenerateDraft(activeWeekId) : undefined}
+          onRevisar={() => {
+            handleTabClick('schedule');
+            onOpenTaskEditor?.();
+          }}
           onEliminar={onEliminarSemana && allWeeks[activeWeekId] ? async () => {
             const semana = allWeeks[activeWeekId];
             const resultado = await onEliminarSemana(activeWeekId, semana.updatedAt, semana.name || semana.meta?.week);
@@ -381,6 +386,15 @@ export default function PartnerDashboardView({
       )}
 
       {activeTab === 'schedule' && <AvisoFestivos semana={activeWeekData} onPasar={adminUnlocked ? onPasarADiaHabil : null} />}
+
+      {activeTab === 'schedule' && adminUnlocked && (
+        <RecordatoriosAlquiler
+          key={`alquileres-${activeWeekId}`}
+          semana={activeWeekData}
+          onGuardar={(parcial) => actualizarSemana(activeWeekId, parcial)}
+          onVerFlota={() => handleTabClick('logistics')}
+        />
+      )}
 
       {activeTab === 'schedule' && adminUnlocked && (
         <DisponibilidadSemana

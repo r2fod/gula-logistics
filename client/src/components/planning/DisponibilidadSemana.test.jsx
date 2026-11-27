@@ -47,4 +47,17 @@ describe('DisponibilidadSemana', () => {
     fireEvent.change(screen.getByLabelText('Máximo al día'), { target: { value: '10' } });
     expect(onGuardar).toHaveBeenCalledWith({ meta: expect.objectContaining({ limites: { maxHorasDia: 10, descansoMinHoras: 12 } }) });
   });
+
+  it('permite elegir solo algunas personas del equipo o limitar el máximo de logística para el reparto', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 1));
+    const onGuardar = vi.fn();
+    render(<DisponibilidadSemana semana={semana} equipo={equipo} esBorrador onGuardar={onGuardar} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Luis' }));
+    expect(onGuardar).toHaveBeenCalledWith({ meta: expect.objectContaining({ personasElegidas: ['Luis'] }) });
+    expect(screen.getByText(/entra Luis/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Máximo personas logística'), { target: { value: '1' } });
+    expect(onGuardar).toHaveBeenCalledWith({ meta: expect.objectContaining({ limites: { maxHorasDia: 9, descansoMinHoras: 12, maxPersonasLogistica: 1 } }) });
+  });
 });

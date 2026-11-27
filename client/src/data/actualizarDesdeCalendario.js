@@ -11,6 +11,7 @@ import { getWeekRange } from './taskPlanning';
 import { EVENT_CATEGORIES, parseEventAndTask } from './eventNaming';
 import { PREFIJO_ID, aIso, fechaLocal, idLibreDeTarea, sumarDias } from './fechasSemana';
 import { plano } from '../utils/texto';
+import { eventosParaAlquiler } from './recordatoriosAlquiler';
 
 const DIAS_LISTA = ['martes', 'miercoles', 'jueves', 'viernes'];
 const JS_DIA = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
@@ -142,6 +143,13 @@ export function anadirAlPlanning(semana, elegidas = [], eventos = []) {
   });
   const conPax = eventos.filter(e => e.pax && !(nueva.events || []).some(x => mismoEvento(x?.name, e.nombre)));
   if (conPax.length) nueva.events = [...(nueva.events || []), ...conPax.map(e => ({ name: e.nombre, pax: e.pax }))];
+  const paraAlquiler = eventosParaAlquiler(eventos);
+  if (paraAlquiler.length) {
+    nueva.meta = {
+      ...nueva.meta,
+      eventosParaAlquiler: eventosParaAlquiler([...(semana?.meta?.eventosParaAlquiler || []), ...paraAlquiler]),
+    };
+  }
   return nueva;
 }
 

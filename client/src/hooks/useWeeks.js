@@ -123,7 +123,7 @@ export function useWeeks({ persona = null, congelar = false } = {}) {
 
   const handleUpdateActiveWeek = (updatedWeekData) => {
     const newWeeks = { ...allWeeks, [activeWeekId]: updatedWeekData };
-    updateWeeks(newWeeks);
+    return updateWeeks(newWeeks);
   };
 
   // Las tareas SOLO se marcan a mano (clic aquí, o la salida de un fichaje de

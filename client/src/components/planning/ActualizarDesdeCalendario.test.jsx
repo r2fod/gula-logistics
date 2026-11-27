@@ -42,7 +42,10 @@ describe('ActualizarDesdeCalendario', () => {
     const anadidas = Object.values(parcial.schedule).flatMap(d => d.tasks);
     expect(anadidas).toHaveLength(casillas.length - 1);
     expect(parcial.events).toEqual([{ name: 'Produ Faro', pax: 40 }]);
-    expect(parcial.meta).toBeUndefined(); // no toca el estado de la semana
+    expect(parcial.meta).toMatchObject({
+      status: 'Operativa Activa',
+      eventosParaAlquiler: [{ nombre: 'Produ Faro', tipo: 'produccion', pax: 40 }],
+    });
     expect(await screen.findByRole('status')).toHaveTextContent(/Añadidas \d+ tareas de Produ Faro/);
   });
 

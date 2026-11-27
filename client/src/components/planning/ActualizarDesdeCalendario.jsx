@@ -49,7 +49,9 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
   const anadir = () => {
     const eventos = propuesta.faltan.filter(e => e.tareas.some(t => !quitadas.has(t.clave)));
     const nueva = anadirAlPlanning(semana, elegidas, eventos);
-    onGuardar({ schedule: nueva.schedule, saturdaySpecial: nueva.saturdaySpecial, sundayMonday: nueva.sundayMonday, events: nueva.events });
+    onGuardar({ schedule: nueva.schedule, saturdaySpecial: nueva.saturdaySpecial, sundayMonday: nueva.sundayMonday, events: nueva.events,
+      ...(nueva.meta?.eventosParaAlquiler ? { meta: nueva.meta } : {}),
+    });
     setPropuesta(null);
     setMensaje({ tipo: 'ok', texto: `Añadid${elegidas.length === 1 ? 'a 1 tarea' : `as ${elegidas.length} tareas`} de ${eventos.map(e => e.nombre).join(', ')}. Revísalas en el cuadrante.` });
   };

@@ -112,7 +112,10 @@ describe('actualizar el planning desde el calendario', () => {
     expect(new Set(ids).size).toBe(ids.length);
     ids.forEach(id => expect(id).toMatch(/^j\d+$/));
     expect(nueva.events).toEqual([{ name: 'Boda Ana y Luis', pax: 120 }, { name: 'Produ Faro', pax: 40 }]);
-    expect(nueva.meta).toEqual(base.meta);
+    expect(nueva.meta).toEqual({
+      ...base.meta,
+      eventosParaAlquiler: [{ nombre: 'Produ Faro', tipo: 'produccion', pax: 40 }],
+    });
     // Lo que había conserva su gente.
     const antes = tareasDelPlanning(base);
     const despues = tareasDelPlanning(nueva);

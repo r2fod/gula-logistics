@@ -23,11 +23,12 @@ import { EVENT_CATEGORIES } from './eventNaming';
 import { enlaceMaps, LUGAR_BASE } from './mapas';
 import { asignarEquipo } from './optimizadorPlanning';
 import { candidatosDePerfil, clasificarEquipo } from './equipoRoles';
-import { DIAS_SEMANA as DIAS, LIMITES_POR_DEFECTO, restriccionesDelEquipo } from './disponibilidad';
+import { DIAS_SEMANA as DIAS, equipoParaReparto, LIMITES_POR_DEFECTO, restriccionesDelEquipo } from './disponibilidad';
 import { plano } from '../utils/texto';
 import { nombreEnTexto } from './nombresTrabajadores';
 import { PREFIJO_ID, aIso, fechaLocal, formatearRango, sumarDias } from './fechasSemana';
 import { diaHabilCercano, festivoEn, festivosLocales } from './festivos';
+import { eventosParaAlquiler } from './recordatoriosAlquiler';
 import { esRecado, flotaSinRecados } from './flota';
 
 // Se siguen exportando desde aquí (tests y quien ya los importaba).
@@ -160,7 +161,7 @@ function extraerVacaciones(apuntes, roster) {
 // { inicio: Date (martes), apuntes, roster: [{name, role}], plantilla: {team, trucks}, nombre,
 //   restricciones (disponibilidad.js), limites, fijas (tareas ya asignadas que el reparto
 //   respeta como ocupadas: asignarEquipo) }
-export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla = {}, nombre = 'Semana', ahora = new Date(), restricciones = [], limites = LIMITES_POR_DEFECTO, fijas = [], festivos = festivosLocales() }) {
+export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla = {}, nombre = 'Semana', ahora = new Date(), restricciones = [], limites = LIMITES_POR_DEFECTO, personasElegidas = [], fijas = [], festivos = festivosLocales() }) {
   const inicioMartes = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate());
   const fechas = {};
   DIAS.forEach((d, i) => { fechas[d] = sumarDias(inicioMartes, i); });
@@ -168,8 +169,9 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
 
   const { eventos, descargas, avisosFusion } = extraerEventos(apuntes, inicioMartes, fechas.domingo);
   const { tareas: alquileres, mensuales: alquileresMensuales } = extraerAlquileres(apuntes, inicioMartes, finSemana);
-  const vacaciones = extraerVacaciones(apuntes, roster);
-  const pools = clasificarEquipo(roster);
+  const rosterActivo = equipoParaReparto(roster, { meta: { limites, personasElegidas } });
+  const vacaciones = extraerVacaciones(apuntes, rosterActivo);
+  const pools = clasificarEquipo(rosterActivo);
   const avisos = [...avisosFusion];
 
   const diaDeFecha = (iso) => JS_DIA[fechaLocal(iso).getDay()];
@@ -338,7 +340,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
   const fechasIso = Object.fromEntries(DIAS.map(d => [d, aIso(fechas[d])]));
   const { asignados, horas, avisos: avisosReparto } = asignarEquipo({
     // La disponibilidad fija de cada persona (su ficha) cuenta igual que la de la semana.
-    equipo: roster, restricciones: [...restriccionesDelEquipo(roster), ...restricciones], limites, vacaciones, fechas: fechasIso, fijas,
+    equipo: rosterActivo, restricciones: [...restriccionesDelEquipo(rosterActivo), ...restricciones], limites, vacaciones, fechas: fechasIso, fijas,
     tareas: tareas.map((t, i) => ({
       clave: i, dia: t.dia, ini: t.ini, fin: t.fin <= t.ini ? t.fin + 1440 : t.fin, n: t.n,
       candidatos: candidatosDePerfil(pools, t.pool).map(p => p.name),
@@ -392,7 +394,9 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
       generadoDesde: 'calendario',
       generadoEl: ahora.toISOString(),
       avisos: [...new Set(avisos)],
+      eventosParaAlquiler: eventosParaAlquiler(eventos),
       ...(restricciones.length ? { disponibilidad: restricciones } : {}),
+      ...(personasElegidas.length ? { personasElegidas } : {}),
       ...(limites !== LIMITES_POR_DEFECTO ? { limites } : {}),
     },
     trucks: (() => {
