@@ -14,7 +14,7 @@ const claveDelNavegador = () => { try { return localStorage.getItem(GEMINI_API_K
 // Lo que hizo Gemini con este borrador (meta.revisionIa) y el botón para pedirle otra
 // revisión, con vista previa. La primera la hace sola la app al crear el borrador
 // (App.jsx): el calendario lo crea, Gemini lo mejora y el admin da el toque final.
-export default function RevisionIaBorrador({ semana, equipo = [], aprendizaje = null, onGuardar }) {
+export default function RevisionIaBorrador({ semana, equipo = [], aprendizaje = null, onGuardar, onModificar = null }) {
   const memoria = useMemoriaIa(true);
   const [cargando, setCargando] = useState(false);
   const [resultado, setResultado] = useState(null);
@@ -28,10 +28,11 @@ export default function RevisionIaBorrador({ semana, equipo = [], aprendizaje = 
     setCargando(false);
   };
 
-  const aplicar = () => {
+  const aplicar = (abrirEditor = false) => {
     const revisionIa = { el: new Date().toISOString(), cambios: resultado.aplicados, tokens: resultado.uso?.total || 0 };
     onGuardar({ ...resultado.generatedJson, meta: { ...semana.meta, revisionIa } });
     setResultado(null);
+    if (abrirEditor && onModificar) onModificar();
   };
 
   return (
@@ -58,7 +59,8 @@ export default function RevisionIaBorrador({ semana, equipo = [], aprendizaje = 
           propuesta={resultado.generatedJson}
           avisos={avisosDePropuesta({ actual: semana, propuesta: resultado.generatedJson, equipo, extra: resultado.avisos })}
           resultado={resultado}
-          onAplicar={aplicar}
+          onAplicar={() => aplicar(false)}
+          onModificar={onModificar ? () => aplicar(true) : null}
           onDescartar={() => setResultado(null)}
         />
       )}

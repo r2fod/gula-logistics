@@ -17,9 +17,9 @@ import { normalizarHorario } from './horarios';
 import { generateScheduleWithGemini, pedirJsonAGemini } from './geminiScheduleService';
 import { esMemoriaActiva } from './memoriaIa';
 import { textoAprendizajeParaPrompt } from './aprendizajeFichajes';
-import { DIAS_SEMANA as DIAS, LIMITES_POR_DEFECTO, limitesDe, restriccionesDe, restriccionesDelEquipo, restriccionesEfectivas, textosAgrupados } from './disponibilidad';
+import { DIAS_SEMANA as DIAS, LIMITES_POR_DEFECTO, limitesDe, personasElegidasDe, restriccionesDe, restriccionesDelEquipo, restriccionesEfectivas, textosAgrupados } from './disponibilidad';
 import { descripcionParaIa } from './equipoRoles';
-import { interpretarDisponibilidad } from './interpretarPeticion';
+import { interpretarDisponibilidad, interpretarEquipoParaReparto } from './interpretarPeticion';
 import { reajustarSemana } from './optimizadorPlanning';
 import { plano } from '../utils/texto';
 import { formatWeekdayDayMonth } from '../utils/dateUtils';
@@ -339,6 +339,24 @@ export async function resolverPeticion({ peticion, apiKey, semana, equipo = [], 
   const comprobar = (lista) => lista.map(a => validarAccion(a, { equipo, fichajes, ahora }));
   const fija = accionesDeDisponibilidadFija(peticion, equipo);
   if (fija) return { generatedJson: null, errorMsg: '', via: 'local', uso: null, acciones: comprobar(fija), resumen: 'Entendido sin gastar Gemini: es para todas las semanas (su ficha del equipo). Revísalo y pulsa «Aplicar».' };
+
+  const filtroEquipo = interpretarEquipoParaReparto(peticion, equipo);
+  if (filtroEquipo) {
+    const nuevosLimites = { ...limites, ...(filtroEquipo.maxPersonasLogistica ? { maxPersonasLogistica: filtroEquipo.maxPersonasLogistica } : {}) };
+    const personasElegidas = filtroEquipo.personasElegidas || personasElegidasDe(semana);
+    const base = { ...semana, meta: { ...semana?.meta, limites: nuevosLimites, ...(personasElegidas.length ? { personasElegidas } : {}) } };
+    const r = reajustarSemana(base, { equipo, restricciones, limites: nuevosLimites, ahora, modo: 'equilibrar' });
+    if (r.error) return { generatedJson: null, errorMsg: r.error, via: 'local', uso: null };
+    const detalle = [
+      filtroEquipo.personasElegidas ? `solo con ${filtroEquipo.personasElegidas.join(', ')}` : '',
+      filtroEquipo.maxPersonasLogistica ? `máximo ${filtroEquipo.maxPersonasLogistica} personas de logística` : '',
+    ].filter(Boolean).join(' y ');
+    return {
+      generatedJson: { schedule: r.semana.schedule, saturdaySpecial: r.semana.saturdaySpecial, sundayMonday: r.semana.sundayMonday, ...(filtroEquipo.personasElegidas ? { personasElegidas: filtroEquipo.personasElegidas } : {}), ...(filtroEquipo.maxPersonasLogistica ? { limites: nuevosLimites } : {}) },
+      errorMsg: '', via: 'local', uso: null, avisosExtra: r.avisos,
+      resumen: `Entendido sin gastar Gemini: reparto ${detalle}. Revísalo antes de aplicarlo.`,
+    };
+  }
 
   const nuevas = interpretarDisponibilidad(peticion, equipo, { semana, ahora });
   if (nuevas) {

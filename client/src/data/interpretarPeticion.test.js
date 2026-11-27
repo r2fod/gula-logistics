@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { interpretarDisponibilidad } from './interpretarPeticion';
+import { interpretarDisponibilidad, interpretarEquipoParaReparto } from './interpretarPeticion';
 
 const equipo = [{ name: 'Tomás' }, { name: 'Ana' }, { name: 'Luis' }, { name: 'Eva' }, { name: 'Pau' }];
 const leer = (texto) => (interpretarDisponibilidad(texto, equipo) || []).map(({ persona, dia, tipo, desde, hasta }) => [persona, dia, tipo, desde, hasta].filter(Boolean).join(' '));
@@ -88,5 +88,12 @@ describe('de quién se habla', () => {
   it('BUG evitado: solo cuenta quien va antes de «no puede»; «Ana y Luis no pueden» siguen siendo los dos', () => {
     expect(interpretarDisponibilidad('Luis no puede el jueves por la boda de Eva', equipo).map(r => r.persona)).toEqual(['Luis']);
     expect(interpretarDisponibilidad('Ana y Luis no pueden el jueves', equipo).map(r => r.persona)).toEqual(['Ana', 'Luis']);
+  });
+
+  it('interpreta "solo hazlo con estas personas" o "solo con 2 o 3 personas de logística" sin Gemini', () => {
+    expect(interpretarEquipoParaReparto('Solo hazlo con Ana y Luis', equipo)).toEqual({ personasElegidas: ['Ana', 'Luis'] });
+    expect(interpretarEquipoParaReparto('Solo con 2 personas de logística', equipo)).toEqual({ maxPersonasLogistica: 2 });
+    expect(interpretarEquipoParaReparto('Máximo tres de logística', equipo)).toEqual({ maxPersonasLogistica: 3 });
+    expect(interpretarEquipoParaReparto('Pon a Luis en la carga del jueves', equipo)).toBeNull();
   });
 });

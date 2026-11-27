@@ -311,7 +311,7 @@ export default function PartnerDashboardView({
               await alert(resultado?.message || 'No se pudo descartar el borrador.', { type: 'error' });
             }
           } : undefined}
-          extra={<RevisionIaBorrador key={activeWeekId} semana={activeWeekData} equipo={workersList} aprendizaje={aprendizaje} onGuardar={(parcial) => actualizarSemana(activeWeekId, parcial)} />}
+          extra={<RevisionIaBorrador key={activeWeekId} semana={activeWeekData} equipo={workersList} aprendizaje={aprendizaje} onGuardar={(parcial) => actualizarSemana(activeWeekId, parcial)} onModificar={onOpenTaskEditor} />}
         />
       )}
 
@@ -403,6 +403,7 @@ export default function PartnerDashboardView({
           equipo={workersList}
           esBorrador={esBorrador(activeWeekData)}
           onGuardar={(parcial) => actualizarSemana(activeWeekId, parcial)}
+          onModificar={onOpenTaskEditor}
         />
       )}
 

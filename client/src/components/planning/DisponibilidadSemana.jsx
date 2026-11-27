@@ -6,7 +6,7 @@ import Desplegable from '../ui/Desplegable';
 import { Input, Selector } from '../ui/Campo';
 import PropuestaAplicable from '../asistente/PropuestaAplicable';
 import { agruparRestricciones, limitesDe, OPCIONES_DIA, personasElegidasDe, restriccionesDe, restriccionesDeFormulario, restriccionesDelEquipo, restriccionesEfectivas, textoGrupo, textosAgrupados, TIPOS_DISPONIBILIDAD } from '../../data/disponibilidad';
-import { interpretarDisponibilidad } from '../../data/interpretarPeticion';
+import { interpretarDisponibilidad, interpretarEquipoParaReparto } from '../../data/interpretarPeticion';
 import { reajustarSemana, revisarPlanning } from '../../data/optimizadorPlanning';
 import { avisosDePropuesta } from '../../data/diffSemana';
 import { estimarHorasPlanning } from '../../data/estimadoPlanning';
@@ -22,7 +22,7 @@ const FORM_VACIO = { persona: '', dia: 'semana', tipo: 'no', desde: '', hasta: '
 // regenerar el borrador y Gemini. Al añadir algo se propone el reajuste MÍNIMO del
 // planning (solo cambia a quien ya no puede) para aplicarlo de un clic.
 // `onGuardar(parcial)`: guarda esos campos en la semana (meta, schedule…).
-export default function DisponibilidadSemana({ semana, equipo = [], esBorrador = false, onGuardar }) {
+export default function DisponibilidadSemana({ semana, equipo = [], esBorrador = false, onGuardar, onModificar = null }) {
   const [abierto, setAbierto] = useState(false);
   const [texto, setTexto] = useState('');
   const [form, setForm] = useState(FORM_VACIO);
@@ -68,8 +68,28 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
 
   const anadirDesdeTexto = (e) => {
     e.preventDefault();
+    const filtro = interpretarEquipoParaReparto(texto, equipo);
+    if (filtro) {
+      setTexto('');
+      const nuevosLimites = { ...limites, ...(filtro.maxPersonasLogistica ? { maxPersonasLogistica: filtro.maxPersonasLogistica } : {}) };
+      const cambiosMeta = {
+        ...(filtro.personasElegidas ? { personasElegidas: filtro.personasElegidas } : {}),
+        ...(filtro.maxPersonasLogistica ? { limites: nuevosLimites } : {}),
+      };
+      const base = { ...semana, meta: { ...semana.meta, ...cambiosMeta } };
+      guardarMeta(cambiosMeta);
+      setMensaje({
+        tipo: 'ok',
+        texto: `Guardado: ${[
+          filtro.personasElegidas ? `solo con ${filtro.personasElegidas.join(', ')}` : '',
+          filtro.maxPersonasLogistica ? `máx. ${filtro.maxPersonasLogistica} de logística` : '',
+        ].filter(Boolean).join(' · ')}.`,
+      });
+      proponer(base, 'equilibrar');
+      return;
+    }
     const entendidas = interpretarDisponibilidad(texto, equipo, { semana });
-    if (!entendidas) { setMensaje({ tipo: 'error', texto: 'No lo he entendido. Prueba «Luis no puede el jueves» o «Ana solo de 9 a 14 el viernes», o usa las opciones de abajo.' }); return; }
+    if (!entendidas) { setMensaje({ tipo: 'error', texto: 'No lo he entendido. Prueba «Luis no puede el jueves», «Solo hazlo con Ana y Luis» o «Solo con 2 personas de logística».' }); return; }
     setTexto('');
     anadir(entendidas);
   };
@@ -88,11 +108,12 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
     setMensaje(null);
   };
 
-  const aplicar = () => {
+  const aplicar = (abrirEditor = false) => {
     const { schedule, saturdaySpecial, sundayMonday } = propuesta.semana;
     onGuardar({ schedule, saturdaySpecial, sundayMonday, meta: propuesta.base.meta });
     setMensaje({ tipo: 'ok', texto: `Planning reajustado: ${propuesta.cambios.length} ${propuesta.cambios.length === 1 ? 'tarea cambia' : 'tareas cambian'} de persona.` });
     setPropuesta(null);
+    if (abrirEditor && onModificar) onModificar();
   };
 
   const campo = (clave) => ({ value: form[clave], onChange: (e) => setForm(f => ({ ...f, [clave]: e.target.value })) });
@@ -283,7 +304,9 @@ export default function DisponibilidadSemana({ semana, equipo = [], esBorrador =
             <PropuestaAplicable
               titulo="Reajuste propuesto (sin Gemini): revísalo antes de aplicarlo"
               actual={semana} propuesta={propuesta.semana} avisos={propuesta.avisos}
-              onAplicar={aplicar} onDescartar={() => setPropuesta(null)}
+              onAplicar={() => aplicar(false)}
+              onModificar={onModificar ? () => aplicar(true) : null}
+              onDescartar={() => setPropuesta(null)}
             />
           )}
         </div>
