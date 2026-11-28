@@ -78,7 +78,7 @@ export async function anticiparSemanas({ semanas, hoy = new Date(), roster = [],
   if (candidatos.length === 0) return { estado: 'nada', creadas: [], omitidas: [] };
 
   const desde = aIso(candidatos[0]);
-  const hasta = aIso(sumarDias(candidatos[candidatos.length - 1], 6));
+  const hasta = aIso(sumarDias(candidatos[candidatos.length - 1], 13));
   const lectura = await leerApuntes(desde, hasta);
   if (lectura?.configurado === false) return { estado: 'no-configurado', creadas: [], omitidas: [] };
   if (!lectura || lectura.error) return { estado: 'error', error: lectura?.error || 'sin respuesta', creadas: [], omitidas: [] };
@@ -107,7 +107,7 @@ export async function anticiparSemanas({ semanas, hoy = new Date(), roster = [],
       personasElegidas: personasElegidasDe(semanaConReparto),
       ...(semanaConReparto.meta.limites ? { limites: limitesDe(semanaConReparto) } : {}),
     });
-    if (resumen.eventos === 0 && resumen.alquileres === 0) { omitidas.push({ inicio, motivo: 'sin eventos ni alquileres en el calendario' }); continue; }
+    if (resumen.eventos === 0 && resumen.alquileres === 0 && !resumen.pedidoBebidas) { omitidas.push({ inicio, motivo: 'sin eventos ni alquileres en el calendario' }); continue; }
     
     const alquileresRevisados = existingWeek?.meta?.alquileresRevisados;
     const meta = alquileresRevisados ? { ...week.meta, alquileresRevisados } : week.meta;

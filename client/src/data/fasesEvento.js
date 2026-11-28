@@ -56,8 +56,8 @@ export function escalonarTrabajo(trabajo, previos, { primeraHora, adelanto, capa
 }
 
 // Primero se prepara lo que debe salir antes. Se reserva un bloque por evento y se
-// intenta agrupar el trabajo del resto de la semana desde el miércoles.
-export function colocarPreparaciones(cargas, { primeraHora, nueva, avisar }) {
+// equilibra el trabajo entre martes y miércoles cuando hay margen.
+export function colocarPreparaciones(cargas, { primeraHora, nueva, avisar, diasConEvento, capacidad }) {
   const ocupacion = new Map();
   const delMartes = t => DIAS_SEMANA.indexOf(t.dia) * 1440 + t.ini;
   const ordenadas = [...cargas].sort((a, b) => delMartes(a) - delMartes(b));
@@ -68,16 +68,22 @@ export function colocarPreparaciones(cargas, { primeraHora, nueva, avisar }) {
     preparadas.add(evento);
     const indice = DIAS_SEMANA.indexOf(carga.dia);
     const miercoles = DIAS_SEMANA.indexOf('miercoles');
-    const preferido = Math.min(indice - 1, miercoles);
-    const dias = [...new Set([preferido, indice - 1, indice, ...Array.from({ length: indice }, (_, i) => i)])].filter(i => i >= 0);
-    const hueco = dias.map(i => {
+    const minutosOcupados = i => (ocupacion.get(DIAS_SEMANA[i]) || []).reduce((total, t) => total + t.fin - t.ini, 0);
+    const primeros = [0, miercoles].filter(i => i < indice).sort((a, b) => Number(diasConEvento.has(DIAS_SEMANA[a])) - Number(diasConEvento.has(DIAS_SEMANA[b])) || minutosOcupados(a) - minutosOcupados(b));
+    const dias = [...new Set([...primeros, indice - 1, indice, ...Array.from({ length: indice }, (_, i) => i)])].filter(i => i >= 0);
+    const opciones = dias.flatMap(i => {
       const dia = DIAS_SEMANA[i];
       const inicio = i === indice ? primeraHora : 9 * 60;
       const limite = i === indice ? ini : 18 * 60;
       const tramos = ocupacion.get(dia) || [];
-      const libre = tramos.reduce((desde, tramo) => desde < tramo.fin && desde + perfil.tiempoPrep > tramo.ini ? tramo.fin : desde, inicio);
-      return { dia, ini: libre, fin: libre + perfil.tiempoPrep, limite, tramos };
-    }).find(tramo => tramo.fin <= tramo.limite);
+      const huecos = [];
+      for (let ini = inicio; ini + perfil.tiempoPrep <= limite; ini += 30) {
+        const fin = ini + perfil.tiempoPrep;
+        if (!tramos.some(t => t.ini < fin && ini < t.fin)) huecos.push({ dia, ini, fin, tramos, disponibles: capacidad(dia, ini, fin) });
+      }
+      return huecos;
+    });
+    const hueco = opciones.find(t => t.disponibles >= perfil.preparadores) || opciones.sort((a, b) => b.disponibles - a.disponibles)[0];
     if (!hueco) {
       avisar(`${evento}: no cabe la preparación de material antes de la carga; confirma cuándo se prepara.`);
       continue;

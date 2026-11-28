@@ -409,7 +409,7 @@ describe('generarBorrador — producciones (rodajes) y cumpleaños', () => {
       { id: 'a', fecha: '2026-09-24', tipo: 'produccion', titulo: 'Produ Faro', hora: '13:00' },
       { id: 'b', fecha: '2026-09-25', tipo: 'produccion', titulo: 'Produ Faro', hora: '13:00' },
     ]);
-    expect(week.schedule.miercoles.tasks.map(t => t.text)).toContain('Produ Faro - Preparación y organización de material (checklist)'); // no «Produ Faro + Produ Faro»
+    expect(todas(week).filter(t => t.text === 'Produ Faro - Preparación y organización de material (checklist)')).toHaveLength(1);
   });
 
   it('nombres: "Producción"/"Cumpleaños" delante salvo que el título ya empiece así', () => {
@@ -487,3 +487,22 @@ describe('fases operativas según el servicio', () => {
   });
 });
 
+
+it('reparte la preparación entre martes y miércoles y programa el pedido antes de los eventos siguientes', () => {
+  const { week } = generar([
+    { fecha: '2026-09-25', tipo: 'corporativo', titulo: 'Evento Faro', hora: '14:00' },
+    { fecha: '2026-09-26', tipo: 'corporativo', titulo: 'Evento Cometa', hora: '14:00' },
+    { fecha: '2026-10-01', tipo: 'boda', titulo: 'Boda Norte', hora: '14:00' },
+  ]);
+  const tareas = todas(week);
+  expect(tareas.filter(t => /Preparación y organización/.test(t.text)).map(t => t.dia)).toEqual(['martes', 'miercoles']);
+  expect(tareas.filter(t => t.dia === 'lunes' && /bebida|pedido al proveedor/i.test(t.text)).map(t => t.text)).toEqual([
+    expect.stringMatching(/Revisar stock de bebidas/), expect.stringMatching(/Preparar pedido al proveedor/),
+  ]);
+});
+
+it('mueve la preparación a miércoles si el equipo de preparación ya está ocupado el martes', () => {
+  const fijas = [{ clave: 'ocupados', dia: 'martes', ini: 7 * 60, fin: 18 * 60, personas: ['Elena', 'Rafael', 'Óscar'] }];
+  const { week } = generar([{ fecha: '2026-09-25', tipo: 'corporativo', titulo: 'Evento Faro', hora: '14:00' }], ROSTER, { fijas });
+  expect(todas(week).find(t => /Preparación y organización/.test(t.text))?.dia).toBe('miercoles');
+});

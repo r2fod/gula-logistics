@@ -128,6 +128,7 @@ export function promptDeCambios({ semana, equipo = [], restricciones = [], limit
     flota.length ? `Vehículos de la semana: ${flota.join('; ')}.` : '',
     textoAprendizajeParaPrompt(aprendizaje, 'Aprendido de los fichajes reales:').trim(),
     `Reglas generales (si la petición dice otra cosa, manda la petición): recogidas con 1 persona salvo que se pida; nadie en dos tareas a la vez; máx ${limites.maxHorasDia} h/día y ${limites.descansoMinHoras} h de descanso entre jornadas; limpieza solo limpia; el jefe supervisa y no carga; texto "EVENTO - Tarea"; las HECHA no se tocan.`,
+    'Al revisar la organización, busca huecos en los días con menos actividad y personal disponible. Mantén preparación antes de carga y revisión de stock antes del pedido. Las tareas reflejan el planning; un hueco no confirma que el calendario externo esté libre.',
     'Tareas (código|día|horario|tarea|personas|vehículo), seguidas de cupo=N y HECHA cuando consten:',
     ...lineas,
     contextoConversacion,

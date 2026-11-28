@@ -112,7 +112,7 @@ describe('anticiparSemanas', () => {
     const crearBorrador = vi.fn().mockResolvedValue({ ok: true });
     const r = await anticiparSemanas({ semanas: SEMANAS, hoy: LUNES_21, roster, leerApuntes, crearBorrador });
 
-    expect(leerApuntes).toHaveBeenCalledWith('2026-09-22', '2026-10-05'); // las dos semanas en UNA lectura
+    expect(leerApuntes).toHaveBeenCalledWith('2026-09-22', '2026-10-12'); // incluye el calendario de la semana que abastece el último lunes
     expect(r.estado).toBe('ok');
     expect(r.creadas.map(c => [c.weekId, c.name])).toEqual([['week_auto_2026-09-22', 'Semana 4']]);
     expect(r.omitidas).toHaveLength(1); // la del 29: sin eventos

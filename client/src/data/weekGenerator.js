@@ -197,13 +197,16 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     avisosCruceSemana.push({ evento: evento.nombre, fechaServicio: evento.fecha, mensaje });
     aviso(mensaje);
   };
-  const personalDeCarga = candidatosDePerfil(pools, 'carga').map(p => p.name);
-  const capacidad = (dia, ini, fin) => {
-    const fecha = aIso(fechas[dia]);
-    return personalDeCarga.filter(nombre => !restriccionQueBloquea(restriccionesActivas, nombre, dia, ini, fin)
-      && !vacaciones.some(v => v.nombre === nombre && v.desde <= fecha && fecha <= v.hasta)
-      && !fijas.some(t => t.dia === dia && t.ini < fin && ini < t.fin && t.personas?.includes(nombre))).length;
+  const capacidadPara = perfil => {
+    const candidatos = candidatosDePerfil(pools, perfil).map(p => p.name);
+    return (dia, ini, fin) => {
+      const fecha = aIso(fechas[dia]);
+      return candidatos.filter(nombre => !restriccionQueBloquea(restriccionesActivas, nombre, dia, ini, fin)
+        && !vacaciones.some(v => v.nombre === nombre && v.desde <= fecha && fecha <= v.hasta)
+        && !fijas.some(t => t.dia === dia && t.ini < fin && ini < t.fin && t.personas?.includes(nombre))).length;
+    };
   };
+  const capacidad = capacidadPara('carga');
   const escalonar = (propuesta, adelanto, primeraHora = MIN_INICIO) => escalonarTrabajo(
     propuesta, tareas.filter(t => t.pool === 'carga'), { primeraHora, adelanto, capacidad },
   );
@@ -308,7 +311,21 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     nueva({ ...datosEvento, dia: diaRecogida, ini, fin, accion: 'Recogida y vuelta a base', n: perfil.personasRecogida, pool: 'conductores', lugar });
     cierreEnBase(e, perfil, diaRecogida, fin);
   });
-  colocarPreparaciones(cargas, { primeraHora: MIN_INICIO, nueva, avisar: aviso });
+  colocarPreparaciones(cargas, {
+    primeraHora: MIN_INICIO, nueva, avisar: aviso, capacidad: capacidadPara('prepEquipo'),
+    diasConEvento: new Set([...eventos, ...alquileres].map(e => diaDeFecha(e.fecha))),
+  });
+
+  // El lunes pertenece a la semana que termina y abastece los eventos que vienen.
+  const inicioSiguiente = sumarDias(finSemana, 1);
+  const eventosSiguientes = eventosDelCalendario(apuntes, inicioSiguiente, sumarDias(inicioSiguiente, 6));
+  if (eventosSiguientes.length) {
+    const lunes = aIso(finSemana);
+    const fechaPedido = festivoEn(lunes, festivos) ? diaHabilCercano(lunes, -1, festivos) : lunes;
+    const bloque = { dia: diaDeFecha(fechaPedido), evento: CAT_PREP, pool: 'prepEquipo', fechaServicio: eventosSiguientes[0].fecha };
+    nueva({ ...bloque, ini: 9 * 60, fin: 10 * 60, accion: 'Revisar stock de bebidas en almacén para próximos eventos' });
+    nueva({ ...bloque, ini: 10 * 60, fin: 10 * 60 + 30, accion: 'Preparar pedido al proveedor de bebidas' });
+  }
 
   // ── Descargas apuntadas como "boda": descarga adelantada de la boda más cercana ──
   descargas.forEach(a => {
@@ -490,6 +507,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
   };
 
   const resumen = {
+    pedidoBebidas: eventosSiguientes.length > 0,
     eventos: eventos.length,
     alquileres: alquileres.length,
     descargas: descargas.length,
