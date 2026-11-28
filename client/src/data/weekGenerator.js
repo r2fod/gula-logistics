@@ -316,6 +316,12 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     diasConEvento: new Set([...eventos, ...alquileres].map(e => diaDeFecha(e.fecha))),
   });
 
+  if (eventos.length && !festivoEn(aIso(inicioMartes), festivos)) {
+    const bloque = { dia: 'martes', evento: CAT_PREP, pool: 'prepEquipo', fechaServicio: eventos[0].fecha };
+    nueva({ ...bloque, ini: 10 * 60, fin: 10 * 60 + 30, accion: 'Comprobar bebidas y pedidos pendientes para los eventos' });
+    nueva({ ...bloque, ini: 10 * 60 + 30, fin: 11 * 60, accion: 'Confirmar o completar el pedido al proveedor de bebidas' });
+  }
+
   // El lunes pertenece a la semana que termina y abastece los eventos que vienen.
   const inicioSiguiente = sumarDias(finSemana, 1);
   const eventosSiguientes = eventosDelCalendario(apuntes, inicioSiguiente, sumarDias(inicioSiguiente, 6));

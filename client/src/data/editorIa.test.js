@@ -276,6 +276,26 @@ describe('seguimientos en el chat del planning', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('BUG evitado: al optimizar una semana aceptada adelanta una preparación si el martes está libre', async () => {
+    const s = semana();
+    const texto = 'Preparación y organización de material (checklist)';
+    s.meta.status = 'Operativa Activa';
+    s.schedule.martes.tasks = [];
+    s.schedule.miercoles.tasks = ['Evento Faro', 'Evento Cometa'].map((evento, i) => ({
+      id: `mi${i + 1}`, text: `${evento} - ${texto}`, timeFrame: i ? '10:00 - 11:00' : '09:00 - 10:00',
+      perfil: 'carga', personas: 1, assigned: ['Ana'],
+    }));
+    const r = await resolverPeticion({ peticion: 'Optimiza el reparto de la semana', semana: s, equipo: [{ name: 'Ana', role: 'Conductor' }], ahora: new Date(2026, 8, 21) });
+    expect(r.generatedJson.schedule.martes.tasks).toHaveLength(1);
+    expect(r.generatedJson.schedule.miercoles.tasks).toHaveLength(1);
+    expect(r.resumen).toMatch(/martes/);
+    expect(s.schedule.martes.tasks).toEqual([]);
+
+    s.schedule.martes.tasks = [{ id: 'm1', text: 'Recado', timeFrame: '12:00 - 13:00', assigned: ['Ana'] }];
+    const ocupado = await resolverPeticion({ peticion: 'Optimiza el reparto de la semana', semana: s, equipo: [{ name: 'Ana', role: 'Conductor' }], ahora: new Date(2026, 8, 21) });
+    expect(ocupado.resumen).not.toMatch(/adelantado/);
+  });
+
   it('optimiza las asignaciones según el cupo de las fases del planning', async () => {
     const s = semana();
     s.schedule.martes.tasks[1].personas = 1;

@@ -14,6 +14,8 @@
 // se pasan tareas de quien más lleva a quien menos mientras mejore el reparto.
 import { mismoNombre, parecidoNombre } from './nombresTrabajadores';
 import { esTareaActiva, getWeekRange, resolveTaskDate } from './taskPlanning';
+import { aIso, idLibreDeTarea } from './fechasSemana';
+import { festivoEn } from './festivos';
 import { getWeddingTaskName } from './eventNaming';
 import { formatearHoras } from './formatoFinanciero';
 import { DIAS_SEMANA as DIAS, equipoParaReparto, LIMITES_POR_DEFECTO, NOMBRE_DIA, restriccionQueBloquea, textoRestriccion } from './disponibilidad';
@@ -260,4 +262,34 @@ export function reajustarSemana(semana, { equipo = [], restricciones = [], limit
     cambios.push({ etiqueta: etiquetaDe(t), sale, entra });
   });
   return { semana: nueva, cambios, avisos };
+}
+
+// En una semana futura, prueba adelantar una preparación a un martes libre.
+// Solo acepta la alternativa si el reparto sigue siendo viable.
+export function optimizarOrganizacion(semana, opciones) {
+  const { ahora } = opciones;
+  const base = reajustarSemana(semana, opciones);
+  const martes = getWeekRange(semana, ahora)?.start;
+  const listaMartes = semana?.schedule?.martes?.tasks || [];
+  if (base.error || !martes || martes <= ahora || festivoEn(aIso(martes)) || listaMartes.some(esTareaActiva)) return base;
+
+  const listaMiercoles = semana?.schedule?.miercoles?.tasks || [];
+  const preparaciones = listaMiercoles.filter(t => t && esTareaActiva(t) && !t.completed && !t.completedAt
+    && / - Preparaci[oó]n y organizaci[oó]n de material/i.test(t.text || '') && tramoDeHorario(t.timeFrame));
+  if (preparaciones.length < 2) return base;
+
+  for (const tarea of preparaciones) {
+    const movida = { ...tarea, id: idLibreDeTarea(listaMartes, 'm') };
+    const propuesta = { ...semana, schedule: {
+      ...semana.schedule,
+      martes: { ...semana.schedule?.martes, tasks: [...listaMartes, movida] },
+      miercoles: { ...semana.schedule.miercoles, tasks: listaMiercoles.filter(t => t !== tarea) },
+    } };
+    const prueba = reajustarSemana(propuesta, opciones);
+    const asignados = prueba.semana.schedule.martes.tasks.at(-1).assigned;
+    const avisosPrevios = new Set(base.avisos);
+    if (asignados.length >= (Number(tarea.personas) || Math.max(1, tarea.assigned?.length || 0))
+      && prueba.avisos.every(a => avisosPrevios.has(a))) return { ...prueba, preparacionAdelantada: true };
+  }
+  return base;
 }

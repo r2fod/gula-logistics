@@ -461,7 +461,7 @@ describe('fases operativas según el servicio', () => {
       { fecha: '2026-09-24', tipo: 'produccion', titulo: 'Visita técnica a Sala Norte' },
       { fecha: '2026-09-24', tipo: 'recogida', titulo: 'Recoger cajas 08:00' },
     ]);
-    expect(todas(week).map(t => t.text?.split(' - ')[1])).toEqual([
+    expect(todas(week).filter(t => !/bebidas/i.test(t.text)).map(t => t.text?.split(' - ')[1])).toEqual([
       'Preparación y organización de material (checklist)', 'Recoger cajas', 'Carga de material', 'Entrega y descarga de material',
     ]);
   });
@@ -496,6 +496,9 @@ it('reparte la preparación entre martes y miércoles y programa el pedido antes
   ]);
   const tareas = todas(week);
   expect(tareas.filter(t => /Preparación y organización/.test(t.text)).map(t => t.dia)).toEqual(['martes', 'miercoles']);
+  expect(tareas.filter(t => t.dia === 'martes' && /bebidas/i.test(t.text)).map(t => t.text)).toEqual([
+    expect.stringMatching(/Comprobar bebidas/), expect.stringMatching(/Confirmar o completar el pedido/),
+  ]);
   expect(tareas.filter(t => t.dia === 'lunes' && /bebida|pedido al proveedor/i.test(t.text)).map(t => t.text)).toEqual([
     expect.stringMatching(/Revisar stock de bebidas/), expect.stringMatching(/Preparar pedido al proveedor/),
   ]);

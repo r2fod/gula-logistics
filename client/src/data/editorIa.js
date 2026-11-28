@@ -25,7 +25,7 @@ import { textoAprendizajeParaPrompt } from './aprendizajeFichajes';
 import { DIAS_SEMANA as DIAS, LIMITES_POR_DEFECTO, limitesDe, personasElegidasDe, restriccionesDe, restriccionesDelEquipo, restriccionesEfectivas, textosAgrupados } from './disponibilidad';
 import { descripcionParaIa } from './equipoRoles';
 import { interpretarDisponibilidad, interpretarEquipoParaReparto } from './interpretarPeticion';
-import { reajustarSemana } from './optimizadorPlanning';
+import { optimizarOrganizacion, reajustarSemana } from './optimizadorPlanning';
 import { plano } from '../utils/texto';
 import { formatWeekdayDayMonth } from '../utils/dateUtils';
 import { PIDE_CAMBIO, buscarEnSemana, pideComprobarTareas, quienSueleHacerla, respuestaDeConocimiento, textoComprobacion } from './comprobarTareas';
@@ -467,12 +467,14 @@ async function resolverEnSemana({ peticion, apiKey, semana, equipo = [], memoria
   }
 
   if (optimizar) {
-    const r = reajustarSemana(semana, { equipo, restricciones, limites, ahora, modo: 'equilibrar', ajustarACupo: true });
+    const r = optimizarOrganizacion(semana, { equipo, restricciones, limites, ahora, modo: 'equilibrar', ajustarACupo: true });
     if (r.error) return { ...respuestaLocal(''), errorMsg: r.error };
-    if (!r.cambios.length) return { ...respuestaLocal('El reparto de las tareas pendientes ya coincide con el reparto calculado.'), avisosExtra: r.avisos };
+    if (!r.cambios.length && !r.preparacionAdelantada) return { ...respuestaLocal('El reparto de las tareas pendientes ya coincide con el reparto calculado.'), avisosExtra: r.avisos };
     const { schedule, saturdaySpecial, sundayMonday } = r.semana;
     return {
-      ...respuestaLocal('He repartido las tareas pendientes según el equipo disponible y el cupo de cada fase. Revisa las asignaciones antes de aplicar.'),
+      ...respuestaLocal(r.preparacionAdelantada
+        ? 'He adelantado una preparación al martes y repartido las tareas pendientes. Revisa los cambios antes de aplicar.'
+        : 'He repartido las tareas pendientes según el equipo disponible y el cupo de cada fase. Revisa las asignaciones antes de aplicar.'),
       generatedJson: { schedule, saturdaySpecial, sundayMonday }, avisosExtra: r.avisos,
     };
   }
