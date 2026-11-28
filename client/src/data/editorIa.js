@@ -469,12 +469,16 @@ async function resolverEnSemana({ peticion, apiKey, semana, equipo = [], memoria
   if (optimizar) {
     const r = optimizarOrganizacion(semana, { equipo, restricciones, limites, ahora, modo: 'equilibrar', ajustarACupo: true });
     if (r.error) return { ...respuestaLocal(''), errorMsg: r.error };
-    if (!r.cambios.length && !r.preparacionAdelantada) return { ...respuestaLocal('El reparto de las tareas pendientes ya coincide con el reparto calculado.'), avisosExtra: r.avisos };
+    if (!r.cambios.length && !r.preparacionAdelantada && !r.limpiezaRetirada) return { ...respuestaLocal('El reparto de las tareas pendientes ya coincide con el reparto calculado.'), avisosExtra: r.avisos };
     const { schedule, saturdaySpecial, sundayMonday } = r.semana;
     return {
-      ...respuestaLocal(r.preparacionAdelantada
-        ? 'He adelantado una preparación al martes y repartido las tareas pendientes. Revisa los cambios antes de aplicar.'
-        : 'He repartido las tareas pendientes según el equipo disponible y el cupo de cada fase. Revisa las asignaciones antes de aplicar.'),
+      ...respuestaLocal([
+        r.preparacionAdelantada
+          ? 'He adelantado una preparación al martes y repartido las tareas pendientes.'
+          : 'He repartido las tareas pendientes según el equipo disponible y el cupo de cada fase.',
+        r.limpiezaRetirada ? 'La propuesta desactiva la limpieza genérica del miércoles.' : '',
+        'Revisa los cambios antes de aplicar.',
+      ].filter(Boolean).join(' ')),
       generatedJson: { schedule, saturdaySpecial, sundayMonday }, avisosExtra: r.avisos,
     };
   }

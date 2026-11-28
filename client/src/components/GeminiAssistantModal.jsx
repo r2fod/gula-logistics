@@ -220,7 +220,7 @@ function Conversacion({ onClose, onApplyGeneratedSchedule, activeWeekData, worke
   };
 
   return (
-    <Modal onCerrar={onClose} botonCerrar={false} ancho="3xl" disposicion="columna" className="h-[min(48rem,94dvh)]">
+    <Modal onCerrar={onClose} botonCerrar={false} ancho="amplio" disposicion="columna" className="h-[94dvh]">
       <div className="shrink-0 border-b border-slate-800 px-3 py-3 sm:px-6">
         <CabeceraModal icono={Wand2} titulo="Asistente de logística"
           subtitulo={activeWeekData?.meta?.week || activeWeekData?.name || 'Semana abierta'}
@@ -368,24 +368,24 @@ function Conversacion({ onClose, onApplyGeneratedSchedule, activeWeekData, worke
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={handleApply}
-            disabled={ocupado}
-            className="w-full py-3.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>{guardando ? 'Guardando…' : 'Aplicar esta Planificación a la App'}</span>
-          </button>
-          <button type="button" disabled={ocupado} onClick={limpiarContexto}
-            className="min-h-11 w-full rounded-xl border border-slate-700 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50">
-            Descartar propuesta
-          </button>
         </div>
       )}
       </div>
 
       <form onSubmit={handleGenerate} className="shrink-0 border-t border-slate-800 bg-slate-900 px-3 py-3 sm:px-6">
+        {borrador && (
+          <div className="mb-2 flex flex-wrap justify-end gap-2">
+            <button type="button" disabled={ocupado} onClick={limpiarContexto}
+              className="min-h-11 rounded-xl border border-slate-700 px-3 text-sm text-slate-200 hover:bg-slate-800 disabled:opacity-50">
+              Descartar propuesta
+            </button>
+            <button type="button" onClick={handleApply} disabled={ocupado}
+              aria-label="Aplicar esta Planificación a la App"
+              className="flex min-h-11 items-center gap-2 rounded-xl bg-emerald-500 px-3 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50">
+              <Check className="h-4 w-4" aria-hidden="true" />{guardando ? 'Guardando…' : 'Aplicar planificación'}
+            </button>
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
             <AreaTexto rows={2} aria-label="Mensaje para el asistente" maxLength={1500} value={prompt}

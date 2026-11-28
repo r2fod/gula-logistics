@@ -41,7 +41,7 @@ describe('ActualizarDesdeCalendario', () => {
     const cambios = onGuardar.mock.calls[0][0];
     const recogida = cambios.sundayMonday.tasks.find(t => /vuelta a base/.test(t.text));
     expect(recogida.assigned).toEqual([sustituta.textContent]);
-    expect(cambios.meta.avisos).toContain('Produ Faro: la descarga en base y la limpieza del vehículo quedan para la semana siguiente (martes 13).');
+    expect(cambios.meta.avisos).toContain('Produ Faro: la descarga en base y la limpieza del vehículo y de la vajilla quedan para la semana siguiente (martes 13).');
   });
 
   it('BUG evitado: permite cambiar el equipo de una propuesta ya abierta sin añadir tareas', async () => {

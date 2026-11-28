@@ -268,8 +268,17 @@ export function reajustarSemana(semana, { equipo = [], restricciones = [], limit
 // Solo acepta la alternativa si el reparto sigue siendo viable.
 export function optimizarOrganizacion(semana, opciones) {
   const { ahora } = opciones;
-  const base = reajustarSemana(semana, opciones);
-  const martes = getWeekRange(semana, ahora)?.start;
+  const rango = getWeekRange(semana, ahora);
+  const miercoles = rango && resolveTaskDate(rango, 'miercoles');
+  const dia = semana?.schedule?.miercoles;
+  const tareas = dia?.tasks || [];
+  const ajustadas = tareas.map(t => miercoles > ahora && esTareaActiva(t) && !t.completed && !t.completedAt
+    && t.text === 'Limpieza Eventos - Limpieza y empaquetado de vajilla y utensilios para los eventos'
+    ? { ...t, active: false } : t);
+  const limpiezaRetirada = ajustadas.some((t, i) => t !== tareas[i]);
+  if (limpiezaRetirada) semana = { ...semana, schedule: { ...semana.schedule, miercoles: { ...dia, tasks: ajustadas } } };
+  const base = { ...reajustarSemana(semana, opciones), limpiezaRetirada };
+  const martes = rango?.start;
   const listaMartes = semana?.schedule?.martes?.tasks || [];
   if (base.error || !martes || martes <= ahora || festivoEn(aIso(martes)) || listaMartes.some(esTareaActiva)) return base;
 
@@ -289,7 +298,7 @@ export function optimizarOrganizacion(semana, opciones) {
     const asignados = prueba.semana.schedule.martes.tasks.at(-1).assigned;
     const avisosPrevios = new Set(base.avisos);
     if (asignados.length >= (Number(tarea.personas) || Math.max(1, tarea.assigned?.length || 0))
-      && prueba.avisos.every(a => avisosPrevios.has(a))) return { ...prueba, preparacionAdelantada: true };
+      && prueba.avisos.every(a => avisosPrevios.has(a))) return { ...prueba, limpiezaRetirada, preparacionAdelantada: true };
   }
   return base;
 }

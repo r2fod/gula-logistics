@@ -27,7 +27,7 @@ export default function AsignarNuevas({ original, propuesta, equipo = [], sugere
       <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-emerald-300">
         <UserPlus className="mx-1 inline h-4 w-4 align-text-bottom" aria-hidden="true" /> ¿Quién va? Elige antes de aplicar
       </summary>
-      <fieldset disabled={bloqueado} className="space-y-3 pb-3">
+      <fieldset disabled={bloqueado} className="min-w-0 space-y-3 pb-3 xl:grid xl:grid-cols-2 xl:gap-4 xl:space-y-0">
       {editables.map(({ dia, texto, tarea }) => {
         const lista = sugeridos({ texto });
         const personas = tarea.assigned || [];
@@ -45,7 +45,7 @@ export default function AsignarNuevas({ original, propuesta, equipo = [], sugere
             {!!lista.length && <p className="text-xs text-slate-400">Suele hacerla: {lista.slice(0, 3).map(p => `${p.nombre} (${p.nota})`).join(', ')}.</p>}
             <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Quién va a ${texto}`}>
               {orden.map(w => (
-                <Chip key={w.name} seleccionado={elegido(w.name)} variante="amber" onClick={() => alternar(w.name)} className="min-h-11">
+                <Chip key={w.name} seleccionado={elegido(w.name)} variante="amber" onClick={() => alternar(w.name)} className="min-h-11 max-w-full flex-wrap break-all sm:break-words">
                   {w.name}{nota(w.name) && <span className="font-normal opacity-70">· {nota(w.name)}</span>}
                 </Chip>
               ))}

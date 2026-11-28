@@ -189,7 +189,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
   const mapa = enlaceMaps;
 
   const cargas = [];
-  const serviciosConVajilla = [];
+  const retornosConVajilla = [];
   const avisosCruceSemana = [];
   const aviso = (texto) => { avisos.push(texto); };
   const avisarCruce = (evento, fase) => {
@@ -216,12 +216,13 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     const indice = DIAS.indexOf(dia) + (alDiaSiguiente ? 1 : 0);
     const diaBase = DIAS[indice];
     if (!diaBase) {
-      avisarCruce(evento, 'la descarga en base y la limpieza del vehículo');
+      avisarCruce(evento, perfil.vajilla ? 'la descarga en base y la limpieza del vehículo y de la vajilla' : 'la descarga en base y la limpieza del vehículo');
       return;
     }
     const ini = alDiaSiguiente ? 9 * 60 : finRecogida;
     const finDescarga = ini + perfil.descargar;
     const comun = { dia: diaBase, evento: evento.nombre, fechaServicio: evento.fecha };
+    if (perfil.vajilla) retornosConVajilla.push({ evento, indice, fin: finDescarga });
     nueva({ ...comun, ini, fin: finDescarga, accion: 'Descarga del vehículo en base', n: perfil.personas, pool: 'carga' });
     nueva({ ...comun, ini: finDescarga, fin: finDescarga + perfil.lavar, accion: 'Limpieza del vehículo', pool: 'conductores' });
   };
@@ -239,7 +240,6 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     const H = hora ?? perfil.hora;
     const lugar = e.sitio || 'Por confirmar';
     if (/\b(?:posible|provisional|por confirmar)\b/.test(plano(e.nombre))) aviso(`${e.nombre}: el calendario indica que está por confirmar; valida el evento antes de aceptar el planning.`);
-    if (perfil.vajilla) serviciosConVajilla.push(e);
 
     const cargar = (diaCarga, ini, fin) => {
       const propuesta = escalonar({ ...datosEvento, dia: diaCarga, ini, fin, n: perfil.personas }, 120);
@@ -348,33 +348,23 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     });
   });
 
-  // Los utensilios siguen su circuito de limpieza, separado del vehículo.
-  if (serviciosConVajilla.some(e => DIAS.indexOf(diaDeFecha(e.fecha)) >= DIAS.indexOf('jueves'))) {
-    nueva({ dia: 'miercoles', ini: 9 * 60, fin: 15 * 60, evento: CAT_LIMPIEZA, accion: 'Limpieza y empaquetado de vajilla y utensilios para los eventos', n: 2, pool: 'limpieza' });
-  }
-  const eventosPorDia = {};
-  serviciosConVajilla.forEach(e => { (eventosPorDia[e.fecha] = eventosPorDia[e.fecha] || []).push(e); });
-  // Limpieza tras cada evento de diario. Si las recogidas acaban de madrugada (bodas de
-  // tarde-noche) se limpia a la mañana siguiente; si esa mañana es sábado, el domingo.
-  let limpiezaDomingo = serviciosConVajilla.some(e => diaDeFecha(e.fecha) === 'sabado');
-  Object.entries(eventosPorDia).forEach(([iso, lista]) => {
-    const dia = diaDeFecha(iso);
-    if (['sabado', 'domingo', 'lunes'].includes(dia)) return;
-    const recogidas = tareas.filter(t => t.dia === dia && t.accion === 'Recogida y vuelta a base');
-    const fin = recogidas.length ? Math.max(...recogidas.map(t => t.fin)) : 16 * 60;
-    const detalle = `(${lista.map(e => e.nombre.replace(/^(Evento|Boda|Comunión)\s+/i, '')).join(' y ')})`;
-    const accion = `Limpieza de vajilla y utensilios ${detalle}`;
-    if (fin <= 22 * 60) {
-      nueva({ dia, ini: redondear(fin + 30), fin: redondear(fin + 210), evento: CAT_LIMPIEZA, accion, n: 2, pool: 'limpieza' });
-    } else {
-      const siguiente = DIAS[DIAS.indexOf(dia) + 1];
-      if (siguiente && siguiente !== 'sabado') nueva({ dia: siguiente, ini: 9 * 60, fin: 12 * 60, evento: CAT_LIMPIEZA, accion, n: 2, pool: 'limpieza' });
-      else limpiezaDomingo = true;
+  // La vajilla se lava en base a partir de su descarga, en orden de llegada.
+  const finLimpieza = new Map();
+  retornosConVajilla.sort((a, b) => a.indice - b.indice || a.fin - b.fin).forEach(({ evento, indice, fin }) => {
+    const duracion = 180;
+    let dia = DIAS[indice];
+    let ini = Math.max(9 * 60, redondear(fin), finLimpieza.get(dia) || 0);
+    while (dia && ini + duracion > 22 * 60) {
+      dia = DIAS[++indice];
+      ini = Math.max(9 * 60, finLimpieza.get(dia) || 0);
     }
+    if (!dia) {
+      avisarCruce(evento, 'la limpieza de vajilla y utensilios');
+      return;
+    }
+    finLimpieza.set(dia, ini + duracion);
+    nueva({ dia, ini, fin: ini + duracion, evento: CAT_LIMPIEZA, fechaServicio: evento.fecha, accion: `Limpieza de vajilla y utensilios (${evento.nombre.replace(/^(Evento|Boda|Comunión)\s+/i, '')})`, n: 2, pool: 'limpieza' });
   });
-  if (limpiezaDomingo) {
-    nueva({ dia: 'domingo', ini: 9 * 60, fin: 15 * 60, evento: CAT_LIMPIEZA, accion: 'Limpieza de vajilla y utensilios', n: 2, pool: 'limpieza', extra: { targetDay: 'Domingo' } });
-  }
 
   // ── Alquileres: recogidas y devoluciones (una persona, por la mañana salvo hora) ──
   // Las del mismo día y hora van JUNTAS en una tarea de una sola persona (recoge la furgo

@@ -22,6 +22,7 @@ Logística de eventos y catering (bodas, banquetes, corporativos) en la zona de 
 
 - El calendario propone preparación, carga, entrega y montaje, recogida, descarga en base y limpieza del vehículo según el tipo de evento, el aforo y las indicaciones del título. Se puede cambiar el personal de las tareas propuestas antes de incorporarlas. Si el cierre sale del rango martes a lunes, se guarda un aviso para planificarlo en la siguiente semana.
 - La preparación se reparte entre martes y miércoles si hay margen antes de cargar. Si la semana siguiente tiene eventos, el lunes de cola lleva revisión de stock de bebidas y preparación del pedido al proveedor (se adelanta si es festivo). El martes laborable, si hay eventos en su semana, comprueba las bebidas y los pedidos pendientes para confirmar o completar el pedido.
+- La limpieza de vajilla se propone a partir de la descarga en base de cada servicio con recogida. Al optimizar una semana existente, el asistente propone desactivar el antiguo bloque genérico del miércoles si sigue pendiente.
 - El asistente mantiene la conversación de la semana abierta. «Optimiza el reparto de la semana» calcula una propuesta según los cupos, los perfiles y la disponibilidad. Para una semana futura con varias preparaciones el miércoles, también prueba adelantar una a un martes libre en el Cuadrante si hay cobertura. Se pueden modificar sus asignaciones antes de guardar. Las propuestas quedan invalidadas si la semana cambia mientras se revisan.
 
 ## Reglas de negocio (también en el generador y el prompt de Gemini)

@@ -296,6 +296,16 @@ describe('seguimientos en el chat del planning', () => {
     expect(ocupado.resumen).not.toMatch(/adelantado/);
   });
 
+  it('propone desactivar la limpieza genérica futura, conservando su registro', async () => {
+    const s = semana();
+    const tarea = { id: 'mi8', text: 'Limpieza Eventos - Limpieza y empaquetado de vajilla y utensilios para los eventos', timeFrame: '09:00 - 15:00', assigned: [] };
+    s.schedule.miercoles.tasks = [tarea];
+    const r = await resolverPeticion({ peticion: 'Optimiza el reparto de la semana', semana: s, equipo, ahora: new Date(2026, 8, 21) });
+    expect(r.generatedJson.schedule.miercoles.tasks[0]).toEqual({ ...tarea, active: false });
+    expect(s.schedule.miercoles.tasks[0]).toBe(tarea);
+    expect(r.resumen).toContain('limpieza genérica');
+  });
+
   it('optimiza las asignaciones según el cupo de las fases del planning', async () => {
     const s = semana();
     s.schedule.martes.tasks[1].personas = 1;

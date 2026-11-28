@@ -255,7 +255,7 @@ describe('generarBorrador — correcciones vistas con el calendario real', () =>
     const { week } = generar([{ id: 'b', fecha: '2026-09-24', tipo: 'boda', titulo: 'Boda Jueves', pax: 60, sitio: 'Sala', hora: '19:00' }]);
     // jueves de noche -> el viernes por la mañana
     const viernes = week.schedule.viernes.tasks.find(x => /^Limpieza Eventos - /.test(x.text));
-    expect(viernes.timeFrame).toBe('09:00 - 12:00');
+    expect(viernes.timeFrame).toBe('10:00 - 13:00');
   });
 
   it('el mismo evento apuntado en dos días se usa una sola vez y se AVISA (sin tareas duplicadas)', () => {
@@ -469,7 +469,7 @@ describe('fases operativas según el servicio', () => {
   it('BUG evitado: si el cierre cae después de la medianoche del lunes, avisa de que va a la semana siguiente', () => {
     const { week, resumen } = generar([{ fecha: '2026-09-28', tipo: 'produccion', titulo: 'Rodaje Norte', pax: 70, hora: '20:00' }]);
     expect(todas(week).map(t => t.text).join('\n')).not.toMatch(/Descarga del vehículo en base|Limpieza del vehículo/);
-    expect(resumen.avisos).toContain('Rodaje Norte: la descarga en base y la limpieza del vehículo quedan para la semana siguiente (martes 29).');
+    expect(resumen.avisos).toContain('Rodaje Norte: la descarga en base y la limpieza del vehículo y de la vajilla quedan para la semana siguiente (martes 29).');
   });
 
   it('escalona las cargas y los montajes cuando un mismo equipo debe cubrir dos eventos', () => {
@@ -508,4 +508,16 @@ it('mueve la preparación a miércoles si el equipo de preparación ya está ocu
   const fijas = [{ clave: 'ocupados', dia: 'martes', ini: 7 * 60, fin: 18 * 60, personas: ['Elena', 'Rafael', 'Óscar'] }];
   const { week } = generar([{ fecha: '2026-09-25', tipo: 'corporativo', titulo: 'Evento Faro', hora: '14:00' }], ROSTER, { fijas });
   expect(todas(week).find(t => /Preparación y organización/.test(t.text))?.dia).toBe('miercoles');
+});
+
+it('BUG evitado: con el primer evento el jueves, la vajilla se limpia después de volver a base', () => {
+  const { week } = generar([{ fecha: '2026-09-24', tipo: 'corporativo', titulo: 'Evento Faro', hora: '18:00', pax: 40 }]);
+  const tareas = todas(week);
+  const limpieza = tareas.filter(t => /Limpieza de vajilla/i.test(t.text));
+  expect(limpieza).toHaveLength(1);
+  expect(limpieza[0].dia).toBe('viernes');
+  expect(limpieza[0].fechaServicio).toBe('2026-09-24');
+  expect(tareas.some(t => /Limpieza y empaquetado/.test(t.text))).toBe(false);
+  const descarga = tareas.find(t => /Descarga del vehículo en base/.test(t.text));
+  expect(minutos(limpieza[0].timeFrame)).toBeGreaterThanOrEqual(minutos(descarga.timeFrame.split(' - ')[1]));
 });
