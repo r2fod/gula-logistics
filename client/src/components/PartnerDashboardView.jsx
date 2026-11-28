@@ -318,7 +318,7 @@ export default function PartnerDashboardView({
       <BarraPestanas activa={activeTab} onSeleccionar={handleTabClick} contadorFichajes={clockEntries.length} />
 
       {/* Cada pestaña entra igual (sube y aparece); `key` la reanima al cambiar. */}
-      <div key={activeTab} className="space-y-3 animate-aparecer motion-reduce:animate-none">
+      <div key={activeTab} className="space-y-3 transicion-pestana">
       <Suspense fallback={<Cargando />}>
       {activeTab === 'balances' && (
         <TeamBalancesTab

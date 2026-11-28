@@ -111,7 +111,7 @@ export default function Modal({
   const { fondo, panel, cuerpo = null } = DISPOSICIONES[disposicion] || DISPOSICIONES.pagina;
 
   return (
-    <div className={`fixed inset-0 ${CAPAS[capa] || CAPAS[50]} flex items-center justify-center overscroll-contain ${fondo} bg-slate-950/85 animate-fadeIn`}>
+    <div className={`fixed inset-0 ${CAPAS[capa] || CAPAS[50]} flex items-center justify-center overscroll-contain ${fondo} bg-slate-950/85 animate-fadeIn motion-reduce:animate-none`}>
       <div
         ref={panelRef}
         tabIndex={-1}

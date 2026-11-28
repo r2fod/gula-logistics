@@ -57,7 +57,7 @@ function tablaDeDia(doc, dia, colorDe, startY) {
   });
   return {
     startY,
-    margin: { left: MARGEN, right: MARGEN, top: 14, bottom: PIE },
+    margin: { left: MARGEN, right: MARGEN, top: 22, bottom: PIE },
     head: [['Hora', 'Evento', 'Tarea', 'Equipo', 'Vehículo']],
     body: cuerpo,
     theme: 'grid',
@@ -67,6 +67,9 @@ function tablaDeDia(doc, dia, colorDe, startY) {
     columnStyles: {
       0: { cellWidth: ANCHOS.hora }, 1: { cellWidth: ANCHOS.evento }, 2: { cellWidth: ANCHOS.tarea },
       3: { cellWidth: ANCHOS.equipo }, 4: { cellWidth: ANCHOS.vehiculo },
+    },
+    willDrawPage: ({ pageNumber }) => {
+      if (pageNumber > 1) bandaDia(doc, dia, 13, ' · continuación');
     },
     didParseCell: (d) => {
       if (d.section !== 'body') return;
@@ -116,6 +119,20 @@ function haySitio(doc, y, alto) {
   return 14;
 }
 
+function bandaDia(doc, dia, y, sufijo = '') {
+  doc.setFillColor(...COLOR_DIA);
+  doc.roundedRect(MARGEN, y, UTIL, 7, 1.2, 1.2, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text(dia.titulo + sufijo, MARGEN + 3, y + 4.9);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(`${dia.tareas.length} ${dia.tareas.length === 1 ? 'tarea' : 'tareas'}`, ANCHO_PAGINA - MARGEN - 3, y + 4.8, { align: 'right' });
+  doc.setTextColor(...TINTA);
+
+}
+
 // Un día: título en banda y su tabla. Si cabe entero en una página pero no en lo que
 // queda de esta, empieza en una nueva (se mide en un documento aparte).
 function dibujarDia(doc, dia, colorDe, y) {
@@ -125,16 +142,7 @@ function dibujarDia(doc, dia, colorDe, y) {
   const util = ALTO_PAGINA - PIE - 14;
   y = haySitio(doc, y, alto <= util ? alto : 9 + 30);
 
-  doc.setFillColor(...COLOR_DIA);
-  doc.roundedRect(MARGEN, y, UTIL, 7, 1.2, 1.2, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(255, 255, 255);
-  doc.text(dia.titulo, MARGEN + 3, y + 4.9);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text(`${dia.tareas.length} ${dia.tareas.length === 1 ? 'tarea' : 'tareas'}`, ANCHO_PAGINA - MARGEN - 3, y + 4.8, { align: 'right' });
-  doc.setTextColor(...TINTA);
+  bandaDia(doc, dia, y);
 
   autoTable(doc, tablaDeDia(doc, dia, colorDe, y + 8));
   return doc.lastAutoTable.finalY + 6;
@@ -145,6 +153,9 @@ export function pdfDelPlanning(modelo, { generado = new Date() } = {}) {
   const doc = nuevoDoc();
   const colorDe = colorDeEventos(modelo);
   const { cabecera } = modelo;
+  doc.setProperties({ title: `Planning · ${cabecera.semana}`, author: 'Gula Logística' });
+  doc.setFillColor(...AMBAR);
+  doc.rect(MARGEN, 9, 18, 1.2, 'F');
 
   // Cabecera de la primera página.
   doc.setFont('helvetica', 'bold');
@@ -155,11 +166,13 @@ export function pdfDelPlanning(modelo, { generado = new Date() } = {}) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(11);
   doc.setTextColor(71, 85, 105);
-  doc.text([cabecera.rango, cabecera.estado].filter(Boolean).join('  ·  '), MARGEN, y + 7);
+  const subtitulo = doc.splitTextToSize([cabecera.rango, cabecera.estado].filter(Boolean).join('  ·  '), UTIL);
+  doc.text(subtitulo, MARGEN, y + 7);
+  y += (subtitulo.length - 1) * 5;
   doc.setFontSize(7.5);
   doc.setTextColor(...GRIS);
-  doc.text(`Generado el ${generado.toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}`, ANCHO_PAGINA - MARGEN, y + 7, { align: 'right' });
-  y += 14;
+  doc.text(`Generado el ${generado.toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}`, MARGEN, y + 12);
+  y += 19;
 
   // Eventos de la semana, con su color.
   if (modelo.eventos.length) {
@@ -230,7 +243,10 @@ export function pdfDelPlanning(modelo, { generado = new Date() } = {}) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(...GRIS);
-    doc.text(`Gula Logística · página ${i} de ${paginas}`, ANCHO_PAGINA / 2, ALTO_PAGINA - 8, { align: 'center' });
+    doc.setDrawColor(226, 232, 240);
+    doc.line(MARGEN, ALTO_PAGINA - 12, ANCHO_PAGINA - MARGEN, ALTO_PAGINA - 12);
+    doc.text('Gula Logística', MARGEN, ALTO_PAGINA - 8);
+    doc.text(`${i} / ${paginas}`, ANCHO_PAGINA - MARGEN, ALTO_PAGINA - 8, { align: 'right' });
   }
 
   return doc.output('blob');

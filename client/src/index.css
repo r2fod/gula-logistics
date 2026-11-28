@@ -279,3 +279,13 @@ textarea:focus-visible {
   }
 }
 
+
+@media (prefers-reduced-motion: no-preference) {
+  .transicion-pestana {
+    animation: entrada-pestana 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  @keyframes entrada-pestana {
+    from { opacity: 0.55; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
