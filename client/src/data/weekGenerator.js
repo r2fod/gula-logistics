@@ -250,7 +250,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     if (dia === 'sabado' && esBoda && perfil.montaje && H >= 12 * 60) {
       // Bodas del sábado: carga anticipada y remate el domingo si se recoge en el sitio.
       const vispera = DIAS[idx - 1];
-      const diaCarga = perfil.grande ? DIAS[idx - 2] : vispera;
+      const diaCarga = vispera;
       const cargaIni = perfil.grande ? 15 * 60 : 8 * 60;
       cargar(diaCarga, cargaIni, cargaIni + Math.max(90, perfil.tiempoCarga));
       if (perfil.mediano) {
@@ -279,14 +279,10 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
       inicioMontaje = montaje.ini;
       finMontaje = montaje.fin;
     }
-    const cargaIni = inicioMontaje - 30 - perfil.tiempoCarga;
-    const cargaEnVispera = noCabeMontaje || cargaIni < MIN_INICIO;
     const vispera = DIAS[idx - 1];
     const accion = perfil.montaje ? 'Descarga + Montaje Estructura' : 'Entrega y descarga de material';
-    if (cargaEnVispera) {
-      if (vispera) cargar(vispera, 16 * 60, 16 * 60 + perfil.tiempoCarga);
-      else aviso(`${e.nombre}: empieza a las ${hhmm(H)}, hay que preparar y cargar el lunes ${sumarDias(inicioMartes, -1).getDate()} (víspera), en la semana anterior.`);
-    } else cargar(dia, cargaIni, inicioMontaje - 30);
+    if (vispera) cargar(vispera, 16 * 60, 16 * 60 + perfil.tiempoCarga);
+    else aviso(`${e.nombre}: la carga corresponde al lunes ${sumarDias(inicioMartes, -1).getDate()} (víspera), en la semana anterior.`);
 
     if (noCabeMontaje) {
       if (vispera) {
@@ -311,6 +307,15 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     nueva({ ...datosEvento, dia: diaRecogida, ini, fin, accion: 'Recogida y vuelta a base', n: perfil.personasRecogida, pool: 'conductores', lugar });
     cierreEnBase(e, perfil, diaRecogida, fin);
   });
+  // La carga del martes siguiente se guarda en este lunes de cola.
+  const inicioSiguiente = sumarDias(finSemana, 1);
+  const eventosSiguientes = eventosDelCalendario(apuntes, inicioSiguiente, sumarDias(inicioSiguiente, 6));
+  for (const evento of eventosSiguientes.filter(e => e.fecha === aIso(inicioSiguiente))) {
+    const perfil = perfilOperativo(evento);
+    const bloque = escalonar({ evento: evento.nombre, fechaServicio: evento.fecha, dia: 'lunes', ini: 16 * 60, fin: 16 * 60 + perfil.tiempoCarga, n: perfil.personas }, 120);
+    cargas.push({ ...bloque, perfil });
+    nueva({ ...bloque, accion: 'Carga de material', pool: 'carga' });
+  }
   colocarPreparaciones(cargas, {
     primeraHora: MIN_INICIO, nueva, avisar: aviso, capacidad: capacidadPara('prepEquipo'),
     diasConEvento: new Set([...eventos, ...alquileres].map(e => diaDeFecha(e.fecha))),
@@ -323,8 +328,6 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
   }
 
   // El lunes pertenece a la semana que termina y abastece los eventos que vienen.
-  const inicioSiguiente = sumarDias(finSemana, 1);
-  const eventosSiguientes = eventosDelCalendario(apuntes, inicioSiguiente, sumarDias(inicioSiguiente, 6));
   if (eventosSiguientes.length) {
     const lunes = aIso(finSemana);
     const fechaPedido = festivoEn(lunes, festivos) ? diaHabilCercano(lunes, -1, festivos) : lunes;

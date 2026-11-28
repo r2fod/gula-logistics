@@ -12,7 +12,8 @@ Logística de eventos y catering (bodas, banquetes, corporativos) en la zona de 
 
 ## La semana
 - Va de **martes a domingo** y el **lunes siguiente es su cola** (devoluciones, limpieza, cargas). Domingo y lunes comparten una lista; cada tarea lleva "Día Específico" (sin él cuenta como lunes).
-- La carga de un evento del martes se hace el lunes anterior y va en la cola de la semana anterior; el Cuadrante de la semana que empieza la enseña como "Lunes N · Víspera" (solo lectura; se edita en su semana).
+- La carga se programa el día natural anterior al servicio. La carga de un evento del martes se hace el lunes anterior y va en la cola de la semana anterior; el Cuadrante de la semana que empieza la enseña como "Lunes N · Víspera" (solo lectura; se edita en su semana).
+- El asistente puede adelantar cargas antiguas propuestas el mismo día si hay cobertura en la víspera y la preparación termina antes. Si la víspera está fuera de la semana abierta, avisa dónde revisarla.
 - El sábado se muestra y edita como cualquier día del Cuadrante. Una producción u otro evento que caiga en sábado usa su hora del calendario para preparar el montaje y la recogida. El formato guardado del sábado conserva su compatibilidad con los fichajes.
 - Antes de aceptar un borrador, se puede abrir su editor y probar el reparto con personas concretas o un máximo de personal de logística. «Aplicar» guarda juntos el filtro y las asignaciones.
 - «Actualizar desde calendario» permite elegir el equipo y el máximo de logística para las tareas que se añadan. Cambiar el equipo recalcula la propuesta abierta. «Nueva semana» usa el mismo selector para generar desde el calendario o con el asistente.

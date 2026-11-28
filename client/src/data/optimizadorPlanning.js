@@ -13,12 +13,13 @@
 // Primero se colocan las tareas con menos gente posible (las difíciles) y al final
 // se pasan tareas de quien más lleva a quien menos mientras mejore el reparto.
 import { mismoNombre, parecidoNombre } from './nombresTrabajadores';
-import { esTareaActiva, getWeekRange, resolveTaskDate } from './taskPlanning';
-import { aIso, idLibreDeTarea } from './fechasSemana';
+import { buildTaskListPatch, esTareaActiva, getTaskListForDay, getWeekRange, resolveTaskDate } from './taskPlanning';
+import { aIso, idLibreDeTarea, PREFIJO_ID } from './fechasSemana';
 import { festivoEn } from './festivos';
-import { getWeddingTaskName } from './eventNaming';
+import { getWeddingTaskName, splitEventNames } from './eventNaming';
 import { formatearHoras } from './formatoFinanciero';
 import { DIAS_SEMANA as DIAS, equipoParaReparto, LIMITES_POR_DEFECTO, NOMBRE_DIA, restriccionQueBloquea, textoRestriccion } from './disponibilidad';
+import { plano } from '../utils/texto';
 import { tramoDeHorario } from './horarios';
 import { candidatosDePerfil, clasificarEquipo, esBackup as marcadoBackup } from './equipoRoles';
 
@@ -182,7 +183,7 @@ export function tareasDelPlanning(semana) {
     });
   };
   DIAS.slice(0, 4).forEach(d => (semana?.schedule?.[d]?.tasks || []).forEach((t, i) => anadir(d, i, d, t, t?.text)));
-  (semana?.saturdaySpecial?.weddings || []).forEach((b, i) => anadir('sabado', i, 'sabado', b, getWeddingTaskName(b)));
+  (semana?.saturdaySpecial?.weddings || []).forEach((b, i) => anadir('sabado', i, 'sabado', b, b?.details || getWeddingTaskName(b)));
   (semana?.sundayMonday?.tasks || []).forEach((t, i) => anadir('cola', i, /domingo/i.test(t?.targetDay || '') ? 'domingo' : 'lunes', t, t?.text));
   return out;
 }
@@ -264,6 +265,64 @@ export function reajustarSemana(semana, { equipo = [], restricciones = [], limit
   return { semana: nueva, cambios, avisos };
 }
 
+const horaDeCarga = min => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+
+function adelantarCargas(base, rango, opciones) {
+  if (!rango || !base.semana) return base;
+  let resultado = base;
+  let cargasAdelantadas = 0;
+  const avisosCarga = [];
+  for (const carga of tareasDelPlanning(base.semana)) {
+    if (!/\s[-—–]\s+Carga de material$/i.test(carga.texto) || carga.hecha) continue;
+    const fecha = resolveTaskDate(rango, carga.dia);
+    if (new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate(), 0, carga.ini) <= opciones.ahora) continue;
+    const nombre = carga.texto.replace(/\s[-—–]\s+Carga de material$/i, '');
+    const esDelEvento = t => splitEventNames(t.texto.split(/\s[-—–]\s/)[0]).some(n => plano(n) === plano(nombre));
+    const vigentes = tareasDelPlanning(resultado.semana);
+    const esDiaServicio = carga.fechaServicio
+      ? carga.fechaServicio === aIso(fecha)
+      : vigentes.some(t => t.dia === carga.dia && esDelEvento(t) && /montaje|entrega y descarga/i.test(t.texto.split(/\s[-—–]\s/).at(-1)));
+    if (!esDiaServicio) continue;
+    const anterior = DIAS[DIA_IDX[carga.dia] - 1];
+    const fechaAnterior = anterior && resolveTaskDate(rango, anterior);
+    const origen = getTaskListForDay(resultado.semana, carga.dia);
+    const tarea = origen.find(t => t && !t.completed && !t.completedAt && esTareaActiva(t) && (t.text || t.details) === carga.texto);
+    if (!tarea) continue;
+    if (!fechaAnterior) {
+      avisosCarga.push(`${nombre}: la carga corresponde al lunes de la semana anterior. Revísala allí.`);
+      continue;
+    }
+    const destino = getTaskListForDay(resultado.semana, anterior);
+    const preparaciones = vigentes.filter(t => esDelEvento(t) && /preparaci[oó]n.*checklist/i.test(t.texto)
+      && (!carga.fechaServicio || !t.fechaServicio || t.fechaServicio === carga.fechaServicio));
+    const finPrep = Math.max(16 * 60, ...preparaciones.filter(t => t.dia === anterior).map(t => t.fin));
+    const preparaDespues = preparaciones.some(t => DIA_IDX[t.dia] > DIA_IDX[anterior]);
+
+    const duracion = carga.fin - carga.ini;
+    const original = resultado.semana;
+    for (let ini = finPrep; !preparaDespues && ini + duracion <= 21 * 60; ini += 30) {
+      if (new Date(fechaAnterior.getFullYear(), fechaAnterior.getMonth(), fechaAnterior.getDate(), 0, ini) <= opciones.ahora) continue;
+      if (vigentes.some(t => t.dia === anterior && esDelEvento(t) && /montaje|descarga adelantada/i.test(t.texto.split(/\s[-—–]\s/).at(-1)) && ini + duracion > t.ini)) continue;
+      const { details, text, targetDay, ...datos } = tarea;
+      const movida = { ...datos, id: idLibreDeTarea(destino, PREFIJO_ID[anterior] || 's'), timeFrame: `${horaDeCarga(ini)} - ${horaDeCarga(ini + duracion)}`,
+        ...(anterior === 'sabado' ? { details: text || details } : { text: text || details }),
+        ...(anterior === 'domingo' ? { targetDay: 'Domingo' } : {}) };
+      const sinCarga = { ...original, ...buildTaskListPatch(original, carga.dia, origen.filter(t => t !== tarea)) };
+      const listaDestino = getTaskListForDay(sinCarga, anterior);
+      const semana = { ...sinCarga, ...buildTaskListPatch(sinCarga, anterior, [...listaDestino, movida]) };
+      const prueba = reajustarSemana(semana, opciones);
+      const asignada = getTaskListForDay(prueba.semana, anterior).at(-1);
+      if (asignada.assigned.length < (carga.personas || Math.max(1, carga.asignados.length))
+        || prueba.avisos.some(a => !resultado.avisos.includes(a))) continue;
+      resultado = { ...resultado, ...prueba, cambios: [...resultado.cambios, ...prueba.cambios] };
+      cargasAdelantadas += 1;
+      break;
+    }
+    if (resultado.semana === original) avisosCarga.push(`${nombre}: no hay un hueco con equipo suficiente para la carga de la víspera. Revisa el horario antes de aplicar.`);
+  }
+  return { ...resultado, cargasAdelantadas, avisos: [...resultado.avisos, ...avisosCarga] };
+}
+
 // En una semana futura, prueba adelantar una preparación a un martes libre.
 // Solo acepta la alternativa si el reparto sigue siendo viable.
 export function optimizarOrganizacion(semana, opciones) {
@@ -280,12 +339,12 @@ export function optimizarOrganizacion(semana, opciones) {
   const base = { ...reajustarSemana(semana, opciones), limpiezaRetirada };
   const martes = rango?.start;
   const listaMartes = semana?.schedule?.martes?.tasks || [];
-  if (base.error || !martes || martes <= ahora || festivoEn(aIso(martes)) || listaMartes.some(esTareaActiva)) return base;
+  if (base.error || !martes || martes <= ahora || festivoEn(aIso(martes)) || listaMartes.some(esTareaActiva)) return adelantarCargas(base, rango, opciones);
 
   const listaMiercoles = semana?.schedule?.miercoles?.tasks || [];
   const preparaciones = listaMiercoles.filter(t => t && esTareaActiva(t) && !t.completed && !t.completedAt
     && / - Preparaci[oó]n y organizaci[oó]n de material/i.test(t.text || '') && tramoDeHorario(t.timeFrame));
-  if (preparaciones.length < 2) return base;
+  if (preparaciones.length < 2) return adelantarCargas(base, rango, opciones);
 
   for (const tarea of preparaciones) {
     const movida = { ...tarea, id: idLibreDeTarea(listaMartes, 'm') };
@@ -298,7 +357,7 @@ export function optimizarOrganizacion(semana, opciones) {
     const asignados = prueba.semana.schedule.martes.tasks.at(-1).assigned;
     const avisosPrevios = new Set(base.avisos);
     if (asignados.length >= (Number(tarea.personas) || Math.max(1, tarea.assigned?.length || 0))
-      && prueba.avisos.every(a => avisosPrevios.has(a))) return { ...prueba, limpiezaRetirada, preparacionAdelantada: true };
+      && prueba.avisos.every(a => avisosPrevios.has(a))) return adelantarCargas({ ...prueba, limpiezaRetirada, preparacionAdelantada: true }, rango, opciones);
   }
-  return base;
+  return adelantarCargas(base, rango, opciones);
 }

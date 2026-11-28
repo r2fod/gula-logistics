@@ -306,6 +306,23 @@ describe('seguimientos en el chat del planning', () => {
     expect(r.resumen).toContain('limpieza genérica');
   });
 
+  it('BUG evitado: el chat propone pasar la carga del jueves al miércoles después de preparar', async () => {
+    const s = semana();
+    s.schedule = {
+      miercoles: { tasks: [{ id: 'mi1', text: 'Evento Faro - Preparación y organización de material (checklist)', timeFrame: '14:00 - 17:00', perfil: 'carga', assigned: ['Ana'] }] },
+      jueves: { tasks: [
+        { id: 'j1', text: 'Evento Faro - Carga de material', timeFrame: '07:00 - 08:00', assigned: ['Ana'] },
+        { id: 'j2', text: 'Evento Faro - Descarga + Montaje Estructura', timeFrame: '09:00 - 10:00', assigned: ['Ana'] },
+      ] },
+    };
+    s.saturdaySpecial = { weddings: [] };
+    s.sundayMonday = { tasks: [] };
+    const r = await resolverPeticion({ peticion: 'Optimiza el reparto de la semana', semana: s, equipo: [{ name: 'Ana', role: 'Conductor' }], ahora: new Date(2026, 8, 21) });
+    expect(r.generatedJson.schedule.miercoles.tasks.at(-1)).toMatchObject({ text: 'Evento Faro - Carga de material', timeFrame: '17:00 - 18:00', assigned: ['Ana'] });
+    expect(r.generatedJson.schedule.jueves.tasks).toHaveLength(1);
+    expect(s.schedule.jueves.tasks).toHaveLength(2);
+  });
+
   it('optimiza las asignaciones según el cupo de las fases del planning', async () => {
     const s = semana();
     s.schedule.martes.tasks[1].personas = 1;

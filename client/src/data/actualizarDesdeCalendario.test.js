@@ -77,7 +77,7 @@ describe('actualizar el planning desde el calendario', () => {
     s.schedule.jueves.tasks.push({ id: 'j1', text: 'Produ Faro - Carga de material', timeFrame: '10:00 - 11:00', assigned: [], event: 'Produ Faro' });
     const r = eventosQueFaltan(s, APUNTES, { equipo: EQUIPO, ahora: AHORA });
     expect(r.faltan.map(e => e.fechas)).toEqual([['2026-10-09']]);
-    expect(r.faltan[0].tareas.some(t => t.dia === 'jueves')).toBe(false); // ese día ya está
+    expect(r.faltan[0].tareas.filter(t => t.dia === 'jueves').map(t => t.tarea.text)).toEqual([expect.stringMatching(/Carga de material/)]); // ese día ya está
     expect(r.faltan[0].tareas.filter(t => t.dia === 'viernes').length).toBeGreaterThan(0);
   });
 
