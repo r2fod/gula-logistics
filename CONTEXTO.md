@@ -11,7 +11,7 @@ Logística de eventos y catering (bodas, banquetes, corporativos) en la zona de 
 - Flota: un camión propio y alquileres que cambian por semana (gestor de flota del panel; se puede adjuntar el PDF del contrato, que se guarda en la base y solo abre el admin).
 
 ## La semana
-- Va de **martes a domingo** y el **lunes siguiente es su cola** (devoluciones, limpieza, cargas). Domingo y lunes comparten una lista; cada tarea lleva "Día Específico" (sin él cuenta como lunes).
+- Va de **martes a domingo** y el **lunes siguiente es su cola** (devoluciones, limpieza, cargas). Domingo y lunes comparten una lista; cada tarea lleva "Día Específico" (sin él, para saber si ya pasó cuenta como lunes; para fichar vale domingo o lunes, la primera ocurrencia que no haya terminado).
 - La carga de un evento del martes se hace el lunes anterior y va en la cola de la semana anterior; el Cuadrante de la semana que empieza la enseña como "Lunes N · Víspera" (solo lectura; se edita en su semana).
 - El sábado se muestra y edita como cualquier día del Cuadrante. Una producción u otro evento que caiga en sábado usa su hora del calendario para preparar el montaje y la recogida. El formato guardado del sábado conserva su compatibilidad con los fichajes.
 - Antes de aceptar un borrador, se puede abrir su editor y probar el reparto con personas concretas o un máximo de personal de logística. «Aplicar» guarda juntos el filtro y las asignaciones.
