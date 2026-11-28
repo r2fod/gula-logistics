@@ -12,12 +12,12 @@ describe('SemanaBorradorBanner', () => {
     expect(screen.getByText('Falta gente el martes')).toBeInTheDocument();
   });
 
-  it('el admin puede aceptar, ver/modificar borrador y regenerar', () => {
+  it('el admin puede aceptar, ver/modificar borrador y regenerar', async () => {
     const aceptar = vi.fn(); const revisar = vi.fn(); const regenerar = vi.fn();
     render(<SemanaBorradorBanner week={semana} adminUnlocked onAceptar={aceptar} onRevisar={revisar} onRegenerar={regenerar} />);
-    fireEvent.click(screen.getByRole('button', { name: /Aceptar y activar/ }));
     fireEvent.click(screen.getByRole('button', { name: /Ver y modificar borrador/ }));
     fireEvent.click(screen.getByRole('button', { name: /Regenerar desde el calendario/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Regenerar desde el calendario/ }).then(() => screen.getByRole('button', { name: /Aceptar y activar/ })));
     expect(aceptar).toHaveBeenCalledTimes(1);
     expect(revisar).toHaveBeenCalledTimes(1);
     expect(regenerar).toHaveBeenCalledTimes(1);
@@ -49,4 +49,18 @@ it('regenera con las personas elegidas y guarda solo al aplicar', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Aplicar', exact: true }));
   expect(guardar).toHaveBeenCalledWith(propuesta);
   expect(await screen.findByText('Borrador regenerado y guardado.')).toBeInTheDocument();
+});
+
+it('BUG evitado: si la semana cambia durante la revisión, la propuesta no se puede aplicar', async () => {
+  const inicial = { ...semana, updatedAt: 'v1' };
+  const guardar = vi.fn();
+  const regenerar = vi.fn().mockResolvedValue({ actual: inicial, propuesta: inicial });
+  const pintar = week => <SemanaBorradorBanner week={week} adminUnlocked onRegenerar={regenerar} onGuardarRegenerado={guardar} />;
+  const { rerender } = render(pintar(inicial));
+  fireEvent.click(screen.getByRole('button', { name: /Regenerar desde el calendario/ }));
+  await screen.findByRole('button', { name: 'Aplicar', exact: true });
+  rerender(pintar({ ...inicial, updatedAt: 'v2' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(/La semana cambió/);
+  expect(screen.queryByRole('button', { name: 'Aplicar', exact: true })).not.toBeInTheDocument();
+  expect(guardar).not.toHaveBeenCalled();
 });

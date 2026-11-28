@@ -49,3 +49,13 @@ describe('comprobarSemana', () => {
     ]);
   });
 });
+
+it('BUG evitado: antes de activar avisa de solapes que cruzan medianoche', () => {
+  const semana = { schedule: {
+    jueves: { tasks: [{ text: 'Recogida', timeFrame: '23:00 - 02:00', assigned: ['Ana'] }] },
+    viernes: { tasks: [{ text: 'Descarga', timeFrame: '01:00 - 03:00', assigned: ['Ana'] }] },
+  } };
+  expect(comprobarSemana(semana, [{ name: 'Ana' }])).toEqual(expect.arrayContaining([
+    expect.stringMatching(/dos tareas a la vez.*Recogida.*Descarga/),
+  ]));
+});

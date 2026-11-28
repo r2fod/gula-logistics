@@ -293,13 +293,14 @@ export default function PartnerDashboardView({
           adminUnlocked={adminUnlocked}
           onAceptar={async () => {
             // Antes de activarla, lo que conviene mirar (comprobarSemana): se puede aceptar igual.
-            const pendientes = comprobarSemana(activeWeekData, workersList);
+            const pendientes = [...new Set([...comprobarSemana(activeWeekData, workersList), ...(activeWeekData.meta?.avisos || [])])];
             const mensaje = pendientes.length
               ? `Tiene ${pendientes.length === 1 ? '1 cosa' : `${pendientes.length} cosas`} que conviene mirar:\n\n${pendientes.slice(0, 8).map(a => `• ${a}`).join('\n')}${pendientes.length > 8 ? `\n• …y ${pendientes.length - 8} más` : ''}\n\nPuedes aceptarla igual y corregirlo después.`
               : 'Comprobada: todas las tareas tienen gente y horario, los eventos tienen pax y se cumplen disponibilidad, horas y descansos. Dejará de ser un borrador y la verá el equipo.';
             if (!(await confirm(mensaje, { type: 'warning', title: pendientes.length ? 'Antes de aceptar la semana' : '¿Aceptar y activar la semana?', confirmText: pendientes.length ? 'Aceptar igualmente' : 'Aceptar y activar' }))) return;
             const { avisos, ...metaSinAvisos } = activeWeekData.meta || {};
-            if (onUpdateWeek) onUpdateWeek({ ...activeWeekData, meta: { ...metaSinAvisos, status: 'Operativa Activa', aceptadaEl: new Date().toISOString() } });
+            const r = await onUpdateWeek?.({ ...activeWeekData, meta: { ...metaSinAvisos, status: 'Operativa Activa', aceptadaEl: new Date().toISOString() } }, { optimista: false });
+            if (!r?.success) await alert('La semana sigue en borrador. Revisa la versión actual antes de volver a activarla.', { type: 'warning' });
           }}
           onRegenerar={onRegenerateDraft ? reparto => onRegenerateDraft(activeWeekId, reparto) : undefined}
           onGuardarRegenerado={propuesta => activeWeekData.updatedAt === propuesta.updatedAt && onUpdateWeek?.(propuesta, { optimista: false })}

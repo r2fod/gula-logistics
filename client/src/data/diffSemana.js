@@ -89,22 +89,26 @@ export function avisosDeSemana(semana, { equipo = [], camiones = [] } = {}) {
     if (raros.length) avisos.push(`Usa camiones que no están en la flota: ${raros.join(', ')}.`);
   }
 
-  // Solapes: la misma persona en dos tareas del mismo día con horarios que se pisan.
+  // Usar minutos desde el martes permite detectar solapes al cruzar medianoche.
   const solapes = new Set();
-  const porPersonaYDia = new Map();
+  const porPersona = new Map();
   tareas.forEach(t => {
     const r = tramoDeHorario(t.horario);
-    if (!r) return;
-    t.asignados.forEach(n => {
-      const k = `${n}|${t.dia}`;
-      (porPersonaYDia.get(k) || porPersonaYDia.set(k, []).get(k)).push({ ...r, texto: t.texto });
+    const indice = DIAS.findIndex(([dia]) => dia === t.dia);
+    if (!r || indice < 0) return;
+    const offset = indice * 1440;
+    new Set(t.asignados.map(plano)).forEach(clave => {
+      const lista = porPersona.get(clave) || [];
+      lista.push({ ini: r.ini + offset, fin: r.fin + offset, dia: t.dia, texto: t.texto, nombre: t.asignados.find(n => plano(n) === clave) });
+      porPersona.set(clave, lista);
     });
   });
-  porPersonaYDia.forEach((lista, k) => {
-    const [nombre, dia] = k.split('|');
-    const orden = [...lista].sort((a, b) => a.ini - b.ini);
-    for (let i = 1; i < orden.length; i++) {
-      if (orden[i].ini < orden[i - 1].fin) solapes.add(`${nombre} (${dia}): «${orden[i - 1].texto}» y «${orden[i].texto}»`);
+  porPersona.forEach(lista => {
+    lista.sort((a, b) => a.ini - b.ini || b.fin - a.fin);
+    let anterior = lista[0];
+    for (const actual of lista.slice(1)) {
+      if (actual.ini < anterior.fin) solapes.add(`${actual.nombre} (${NOMBRE_DIA[actual.dia].toLowerCase()}): «${anterior.texto}» y «${actual.texto}»`);
+      if (actual.fin > anterior.fin) anterior = actual;
     }
   });
   if (solapes.size) avisos.push(`Personas con dos tareas a la vez: ${[...solapes].join('; ')}.`);

@@ -5,6 +5,7 @@ import { tareasDelPlanning, revisarPlanning } from './optimizadorPlanning';
 import { limitesDe, NOMBRE_DIA, restriccionesEfectivas } from './disponibilidad';
 import { festivosLocales } from './festivos';
 import { avisosDeFestivos } from './festivosSemana';
+import { avisosDeSemana } from './diffSemana';
 import { recordatoriosAlquiler } from './recordatoriosAlquiler';
 
 const NOMBRE_ALQUILER = { furgoneta: 'furgoneta', generador: 'generador', generadorBoda: 'generador', segundoCamion: 'segundo camión' };
@@ -13,7 +14,7 @@ const NOMBRE_ALQUILER = { furgoneta: 'furgoneta', generador: 'generador', genera
 export function tareasActivas(semana) {
   const out = [];
   ['martes', 'miercoles', 'jueves', 'viernes'].forEach(dia => (semana?.schedule?.[dia]?.tasks || []).forEach(t => out.push({ dia, texto: t?.text, tarea: t })));
-  (semana?.saturdaySpecial?.weddings || []).forEach(b => out.push({ dia: 'sabado', texto: getWeddingTaskName(b), tarea: b }));
+  (semana?.saturdaySpecial?.weddings || []).forEach(b => out.push({ dia: 'sabado', texto: b?.details || getWeddingTaskName(b), tarea: b }));
   (semana?.sundayMonday?.tasks || []).forEach(t => out.push({ dia: /domingo/i.test(t?.targetDay || '') ? 'domingo' : 'lunes', texto: t?.text, tarea: t }));
   return out.filter(x => x.tarea && typeof x.tarea === 'object' && esTareaActiva(x.tarea));
 }
@@ -25,7 +26,7 @@ export function tareasActivas(semana) {
 // alquileres puestos en festivo. Lista de textos; vacía = en orden.
 export function comprobarSemana(semana, equipo = [], festivos = festivosLocales()) {
   const etiqueta = (dia, texto) => `${NOMBRE_DIA[dia]}: ${String(texto || 'tarea sin nombre').trim()}`;
-  const avisos = [];
+  const avisos = avisosDeSemana(semana, { equipo });
   tareasDelPlanning(semana)
     .filter(t => !t.hecha && t.asignados.length < (t.personas || 1))
     .forEach(t => {

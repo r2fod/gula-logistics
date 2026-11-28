@@ -171,12 +171,12 @@ describe('PartnerDashboardView', () => {
       meta: { ...semana.meta, status: 'Borrador' },
       schedule: { martes: { tasks: [{ id: 'm1', text: 'Boda Uno - Carga', timeFrame: '09:00 - 11:00', assigned: [] }] } },
     };
-    const props = pintar({ activeWeekData: borrador, allWeeks: { week_3: borrador }, onUpdateWeek: vi.fn() });
+    const props = pintar({ activeWeekData: borrador, allWeeks: { week_3: borrador }, onUpdateWeek: vi.fn().mockResolvedValue({ success: true }) });
     fireEvent.click(screen.getByRole('button', { name: /Aceptar y activar/ }));
     const dialogo = await screen.findByRole('dialog', { name: 'Antes de aceptar la semana' });
     expect(within(dialogo).getByText(/Martes: Boda Uno - Carga — sin nadie asignado/)).toBeInTheDocument();
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Aceptar igualmente' }));
-    await waitFor(() => expect(props.onUpdateWeek).toHaveBeenCalledWith(expect.objectContaining({ meta: expect.objectContaining({ status: 'Operativa Activa' }) })));
+    await waitFor(() => expect(props.onUpdateWeek).toHaveBeenCalledWith(expect.objectContaining({ meta: expect.objectContaining({ status: 'Operativa Activa' }) }), { optimista: false }));
   });
 
   it('BUG evitado: en el Cuadrante Disponibilidad y Actualizar desde calendario no colisionan en claves ni duplican Disponibilidad', async () => {
