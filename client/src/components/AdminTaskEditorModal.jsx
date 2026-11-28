@@ -84,6 +84,8 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
   const [localWeek, setLocalWeek] = useState(() => (isOpen && activeWeekData ? JSON.parse(JSON.stringify(activeWeekData)) : null));
   const [estabaAbierto, setEstabaAbierto] = useState(isOpen);
   const [activeDayId, setActiveDayId] = useState('martes');
+  const [guardando, setGuardando] = useState(false);
+  const [errorGuardado, setErrorGuardado] = useState(false);
   const [flotaAbierta, setFlotaAbierta] = useState(false);
   const scrollContainerRef = useRef(null);
 
@@ -93,6 +95,7 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
   // dato viejo del servidor, borrando lo que se esté escribiendo.
   if (isOpen !== estabaAbierto) {
     setEstabaAbierto(isOpen);
+    if (isOpen) setErrorGuardado(false);
     if (isOpen && activeWeekData) {
       setLocalWeek(JSON.parse(JSON.stringify(activeWeekData)));
     }
@@ -248,10 +251,22 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
   // guarda con ella al pulsar Guardar.
   const anadirVehiculo = (name) => setLocalWeek(prev => ({ ...prev, trucks: [...(prev.trucks || []), { name, tag: 'PROPIO', status: 'Operativo' }] }));
 
-  const handleSave = () => {
-    onSaveWeekData(localWeek);
-    onClose();
+  const handleSave = async () => {
+    if (guardando) return;
+    setErrorGuardado(false);
+    setGuardando(true);
+    try {
+      const resultado = await onSaveWeekData(localWeek, { optimista: false });
+      if (resultado?.success) onClose();
+      else setErrorGuardado(true);
+    } catch (error) {
+      console.error('No se pudo guardar el planning', error);
+      setErrorGuardado(true);
+    } finally {
+      setGuardando(false);
+    }
   };
+  const cerrar = () => { if (!guardando) onClose(); };
 
   const scrollToDay = (dayKey) => {
     setActiveDayId(dayKey);
@@ -262,10 +277,10 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
   };
 
   return (
-    <Modal onCerrar={onClose} ancho="amplio" disposicion="columna" botonCerrar={false}>
+    <Modal onCerrar={cerrar} ancho="amplio" disposicion="columna" botonCerrar={false}>
       {/* Header */}
       <div className="p-3 sm:p-6 border-b border-slate-800 shrink-0">
-        <CabeceraEditor nombreSemana={localWeek.name} onCerrar={onClose} onFlota={() => setFlotaAbierta(true)} onEquipo={onGestionarEquipo} />
+        <CabeceraEditor nombreSemana={localWeek.name} onCerrar={cerrar} onFlota={() => setFlotaAbierta(true)} onEquipo={onGestionarEquipo} />
       </div>
 
       {/* Quick Day Jump Ribbon with Illuminated Active Day */}
@@ -669,15 +684,17 @@ export default function AdminTaskEditorModal({ isOpen, onClose, activeWeekData, 
 
       {/* Footer */}
       <div className="p-3 sm:p-6 border-t border-slate-800/60 bg-slate-900/50 shrink-0 rounded-b-2xl">
-        <button 
+        {errorGuardado && <p role="alert" className="mb-3 text-sm text-rose-300">No se guardaron los cambios. Tu edición sigue abierta. Si hay un conflicto de versiones, abre el planning actualizado antes de volver a guardar.</p>}
+        <button
           type="button"
           onClick={handleSave}
+          disabled={guardando}
           className="w-full relative overflow-hidden group flex items-center justify-center gap-2 px-6 py-3.5 sm:py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold text-sm sm:text-base shadow-lg shadow-amber-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
         >
           {/* Subtle sheen effect */}
           <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent group-hover:animate-[shimmer_1.5s_infinite]"></div>
           <Save className="w-5 h-5 relative z-10" />
-          <span className="relative z-10">Guardar y Actualizar Planning</span>
+          <span className="relative z-10">{guardando ? 'Guardando…' : 'Guardar y Actualizar Planning'}</span>
         </button>
       </div>
       {/* La flota de la semana que se edita: sus cambios van a `localWeek` y se guardan con Guardar. */}

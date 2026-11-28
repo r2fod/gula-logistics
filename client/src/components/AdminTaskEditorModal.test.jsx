@@ -192,3 +192,12 @@ describe('AdminTaskEditorModal — atajos a la flota y al equipo', () => {
     expect(screen.queryByRole('button', { name: 'Gestionar el equipo' })).toBeNull();
   });
 });
+
+it('BUG evitado: conserva el editor abierto si el guardado no se confirma', async () => {
+  const cerrar = vi.fn();
+  const guardar = vi.fn().mockResolvedValue(undefined);
+  render(<AdminTaskEditorModal isOpen onClose={cerrar} activeWeekData={semana()} onSaveWeekData={guardar} />);
+  fireEvent.click(screen.getByRole('button', { name: /Guardar y Actualizar Planning/ }));
+  expect(await screen.findByText(/No se guardaron los cambios/)).toBeInTheDocument();
+  expect(cerrar).not.toHaveBeenCalled();
+});

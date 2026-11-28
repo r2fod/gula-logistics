@@ -15,6 +15,7 @@ _Resumen de lo que ya está hecho y por qué es así. El detalle de cada cambio 
 - **Rutas abiertas que dejan hacer más a un admin (fichajes): `esAdminVigente`, nunca `verifyToken` suelto** (10/10). La firma buena no basta, hay que mirar la versión: una sesión anulada (o un enlace viejo de socias con ella dentro) seguía borrando fichajes antiguos y fichando sin el enlace exigido. Lo público (fichar, avisos) admite hasta 16 KB (`cuerpoJson.js`; con 2 MB se podía llenar Atlas gratis) y los PDF del alquiler van a la base (no al disco de Render, que se borra al desplegar y al dormirse), se comprueba que lo sean y solo los abre el admin: la semana es pública y lleva su dirección.
 
 ## Planning y fechas
+- Si Mongo está configurado y desconectado, el servidor devuelve 503 al leer o guardar el planning. El editor manual conserva la edición ante un guardado fallido y solo se cierra tras la confirmación del servidor.
 - **Toda la lógica de "¿qué día es / ya pasó?" vive en `taskPlanning.js`** y sale de la fecha real (`meta.dateRange`), nunca del día de la semana suelto (un "martes" existe en todas las semanas). Hubo cuatro copias que se arreglaban por separado.
 - **Ante la duda, no escribir.** El auto-marcado por hora guardaba en Mongo tareas "hechas" que nadie hizo; tras varios arreglos se quitó del todo (25–27/09): solo marca un clic o la salida de un fichaje.
 - **Los borradores automáticos no cambian la numeración anterior:** los borradores no cuentan para pax, costes ni enlaces; clonar o generar con IA resetea `completed`.

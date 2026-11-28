@@ -722,3 +722,18 @@ describe('PDF del alquiler de un camión (upload-rental y documentos)', () => {
     expect(Documento.create).not.toHaveBeenCalled();
   });
 });
+
+it('BUG evitado: con Mongo configurado y desconectado no confirma guardados en memoria', async () => {
+  vi.stubEnv('MONGODB_URI', 'mongodb://de-test-no-real');
+  mongoose.connection.readyState = 0;
+  try {
+    const app = buildApp();
+    const url = '/api/logistics/weeks';
+    expect((await request(app).get(url)).status).toBe(503);
+    const res = await request(app).post(url).set('Authorization', adminAuthHeader()).send({ week_test: { name: 'Semana de prueba' } });
+    expect(res.status).toBe(503);
+    expect(res.body.success).not.toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

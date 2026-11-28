@@ -59,6 +59,7 @@ router.get('/weeks', async (req, res) => {
       });
       return res.json(weeksMap);
     }
+    if (process.env.MONGODB_URI) return res.status(503).json({ error: 'No se pudieron leer las semanas' });
     return res.json(currentMemoryWeeks);
   } catch (error) {
     console.error('Error al obtener semanas:', error);
@@ -125,9 +126,9 @@ router.post('/weeks', requireAdmin, async (req, res) => {
         });
       }
       return res.json({ success: true, data: freshDocs });
-    } else {
-      currentMemoryWeeks = { ...currentMemoryWeeks, ...weeksPayload };
     }
+    if (process.env.MONGODB_URI) return res.status(503).json({ success: false, message: 'El planning no se ha guardado porque la base de datos no está disponible.' });
+    currentMemoryWeeks = { ...currentMemoryWeeks, ...weeksPayload };
 
     return res.json({ success: true, data: currentMemoryWeeks });
   } catch (error) {
