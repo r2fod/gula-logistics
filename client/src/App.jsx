@@ -1,3 +1,4 @@
+import { aIso } from './data/fechasSemana';
 import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import {
   ShieldCheck,
@@ -278,31 +279,24 @@ export default function App() {
     return () => { clearTimeout(primera); clearInterval(ciclo); };
   }, []);
 
-  // Vuelve a generar un BORRADOR concreto desde el calendario (pierde sus cambios).
-  const regenerarBorrador = async (weekId) => {
+  // Prepara una regeneración sin escribir. La vista pide confirmación al aplicar.
+  const regenerarBorrador = async (weekId, reparto) => {
     const semanas = await fetchWeeksFromAPI();
     const semana = semanas?.[weekId];
     const rango = semana && parseWeekRange(semana.meta?.dateRange, new Date());
-    if (!rango) { await alert('No se pudo leer el rango de fechas de esta semana.', { type: 'error' }); return; }
-    
-    const isConfirmed = await confirm('Se volverá a generar este borrador desde el calendario y se PERDERÁN los cambios que hayas hecho en él. ¿Continuar?', { type: 'warning' });
-    if (!isConfirmed) return;
-    
-    const clave = `${rango.start.getFullYear()}-${String(rango.start.getMonth() + 1).padStart(2, '0')}-${String(rango.start.getDate()).padStart(2, '0')}`;
+    if (semana?.meta?.status !== 'Borrador' || !rango) return { error: 'No se pudo leer un borrador vigente para esta semana.' };
+
+    const clave = aIso(rango.start);
     const { anticiparSemanas } = await import('./data/anticipacion');
+    let propuesta;
     const r = await anticiparSemanas({
-      semanas, hoy: new Date(), roster: workersList,
-      leerApuntes: fetchCalendarioApuntes, crearBorrador: createDraftWeekInAPI,
+      semanas, hoy: new Date(), roster: workersList, reparto,
+      leerApuntes: fetchCalendarioApuntes,
+      crearBorrador: async (_id, nueva) => { propuesta = { ...semana, ...nueva }; return { ok: true }; },
       inicios: [rango.start], reemplazar: true, idsForzados: { [clave]: weekId },
     });
-    if (r.estado === 'no-configurado') { await alert('El calendario no está configurado en el servidor (variables CALENDARIO_* en Render).', { type: 'error' }); return; }
-    if (r.estado === 'error') { await alert(`No se pudo leer el calendario: ${r.error}`, { type: 'error' }); return; }
-    if (r.creadas.length === 0) { await alert(`No se ha regenerado: ${r.omitidas[0]?.motivo || 'sin cambios'}.`, { type: 'info' }); return; }
-    const nuevas = await fetchWeeksFromAPI();
-    if (nuevas) {
-      setAllWeeks(nuevas);
-      await revisarBorradoresConIa([weekId], nuevas);
-    }
+    if (!propuesta) return { error: r.error || r.omitidas[0]?.motivo || 'No se pudo leer el calendario.' };
+    return { actual: semana, propuesta };
   };
 
   const eliminarSemana = async (id, version, nombre) => {

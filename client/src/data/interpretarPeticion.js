@@ -44,7 +44,8 @@ function diaRelativo(t, semana, ahora) {
 // `semana` y `ahora` solo hacen falta para «hoy» y «mañana».
 export function interpretarEquipoParaReparto(texto, equipo = []) {
   const t = ` ${plano(texto).replace(/[.,;!¡?¿]/g, ' ')} `;
-  if (!/\b(solo|unicamente|maximo|max)\b/.test(t)) return null;
+  const generaConEquipo = /\b(?:genera|regenera|planifica|rehaz)(?:r)?\s+(?:(?:el|la)\s+)?(?:planning|planing|plan|semana|borrador)\s+con\b/.test(t);
+  if (!generaConEquipo && !/\b(solo|unicamente|maximo|max)\b/.test(t)) return null;
   if (PARECE_DISPONIBILIDAD.test(t) || /\b(pon|cambia|mueve|quita|anade|asigna|sustituye|carga|descarga|recogida|montaje|boda)\b/.test(t)) return null;
 
   const numTexto = { dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6 };
@@ -56,7 +57,7 @@ export function interpretarEquipoParaReparto(texto, equipo = []) {
     return new RegExp(`\\b${primero}\\b`).test(t);
   });
 
-  if (maxPersonasLogistica > 0 || (/\b(?:solo|unicamente)\s+(?:hazlo\s+|reparte(?:lo)?\s+|planifica(?:lo)?\s+)?con\b/.test(t) && personasElegidas.length > 0)) {
+  if (maxPersonasLogistica > 0 || ((generaConEquipo || /\b(?:solo|unicamente)\s+(?:hazlo\s+|reparte(?:lo)?\s+|planifica(?:lo)?\s+)?con\b/.test(t)) && personasElegidas.length > 0)) {
     return {
       ...(personasElegidas.length > 0 ? { personasElegidas } : {}),
       ...(maxPersonasLogistica > 0 ? { maxPersonasLogistica } : {}),

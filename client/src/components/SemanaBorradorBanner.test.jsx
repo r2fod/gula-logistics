@@ -34,3 +34,19 @@ describe('SemanaBorradorBanner', () => {
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 });
+
+it('regenera con las personas elegidas y guarda solo al aplicar', async () => {
+  const propuesta = { ...semana };
+  const regenerar = vi.fn().mockResolvedValue({ actual: semana, propuesta });
+  const guardar = vi.fn().mockResolvedValue({ success: true });
+  render(<SemanaBorradorBanner week={semana} adminUnlocked equipo={[{ name: 'Ana', role: 'Conductor' }]}
+    onRegenerar={regenerar} onGuardarRegenerado={guardar} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Elegir personas' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Ana' }));
+  fireEvent.click(screen.getByRole('button', { name: /Regenerar desde el calendario/ }));
+  expect(regenerar).toHaveBeenCalledWith({ personasElegidas: ['Ana'], maxPersonasLogistica: 0 });
+  expect(guardar).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: 'Aplicar', exact: true }));
+  expect(guardar).toHaveBeenCalledWith(propuesta);
+  expect(await screen.findByText('Borrador regenerado y guardado.')).toBeInTheDocument();
+});

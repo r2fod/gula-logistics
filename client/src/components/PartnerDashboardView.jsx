@@ -287,6 +287,8 @@ export default function PartnerDashboardView({
       {/* Semana en BORRADOR: propuesta generada desde el calendario, pendiente de revisar y aceptar */}
       {esBorrador(activeWeekData) && (
         <SemanaBorradorBanner
+          key={activeWeekId}
+          equipo={workersList}
           week={activeWeekData}
           adminUnlocked={adminUnlocked}
           onAceptar={async () => {
@@ -299,7 +301,8 @@ export default function PartnerDashboardView({
             const { avisos, ...metaSinAvisos } = activeWeekData.meta || {};
             if (onUpdateWeek) onUpdateWeek({ ...activeWeekData, meta: { ...metaSinAvisos, status: 'Operativa Activa', aceptadaEl: new Date().toISOString() } });
           }}
-          onRegenerar={onRegenerateDraft ? () => onRegenerateDraft(activeWeekId) : undefined}
+          onRegenerar={onRegenerateDraft ? reparto => onRegenerateDraft(activeWeekId, reparto) : undefined}
+          onGuardarRegenerado={propuesta => activeWeekData.updatedAt === propuesta.updatedAt && onUpdateWeek?.(propuesta, { optimista: false })}
           onRevisar={() => {
             handleTabClick('schedule');
             onOpenTaskEditor?.();

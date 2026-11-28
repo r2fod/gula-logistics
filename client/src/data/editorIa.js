@@ -425,7 +425,7 @@ async function resolverEnSemana({ peticion, apiKey, semana, equipo = [], memoria
     const nuevosLimites = { ...limites, ...(filtroEquipo.maxPersonasLogistica ? { maxPersonasLogistica: filtroEquipo.maxPersonasLogistica } : {}) };
     const personasElegidas = filtroEquipo.personasElegidas || personasElegidasDe(semana);
     const base = { ...semana, meta: { ...semana?.meta, limites: nuevosLimites, ...(personasElegidas.length ? { personasElegidas } : {}) } };
-    const r = reajustarSemana(base, { equipo, restricciones, limites: nuevosLimites, ahora, modo: 'equilibrar', ajustarACupo: optimizar });
+    const r = optimizarOrganizacion(base, { equipo, restricciones, limites: nuevosLimites, ahora, modo: 'equilibrar', ajustarACupo: true });
     if (r.error) return { generatedJson: null, errorMsg: r.error, via: 'local', uso: null };
     const detalle = [
       filtroEquipo.personasElegidas ? `solo con ${filtroEquipo.personasElegidas.join(', ')}` : '',

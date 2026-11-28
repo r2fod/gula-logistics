@@ -102,7 +102,7 @@ export async function anticiparSemanas({ semanas, hoy = new Date(), roster = [],
     // límites de horas): se vuelve a guardar en el borrador nuevo.
     const semanaConReparto = { meta: metaDeReparto(existingWeek, reparto) };
     const { week, resumen } = generarBorrador({
-      inicio, apuntes: lectura.apuntes, roster, plantilla, nombre: nombreParaBorrador, ahora: hoy,
+      inicio, apuntes: lectura.apuntes, roster, plantilla: reemplazar && existingWeek ? existingWeek : plantilla, nombre: nombreParaBorrador, ahora: hoy,
       restricciones: restriccionesDe(existingWeek),
       personasElegidas: personasElegidasDe(semanaConReparto),
       ...(semanaConReparto.meta.limites ? { limites: limitesDe(semanaConReparto) } : {}),

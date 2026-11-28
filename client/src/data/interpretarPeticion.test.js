@@ -91,6 +91,7 @@ describe('de quién se habla', () => {
   });
 
   it('interpreta "solo hazlo con estas personas" o "solo con 2 o 3 personas de logística" sin Gemini', () => {
+    expect(interpretarEquipoParaReparto('Genera el planing con Ana y Luis', equipo)).toEqual({ personasElegidas: ['Ana', 'Luis'] });
     expect(interpretarEquipoParaReparto('Solo hazlo con Ana y Luis', equipo)).toEqual({ personasElegidas: ['Ana', 'Luis'] });
     expect(interpretarEquipoParaReparto('Solo con 2 personas de logística', equipo)).toEqual({ maxPersonasLogistica: 2 });
     expect(interpretarEquipoParaReparto('Máximo tres de logística', equipo)).toEqual({ maxPersonasLogistica: 3 });
