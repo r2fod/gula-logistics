@@ -52,7 +52,7 @@ describe('actualizar el planning desde el calendario', () => {
     expect(produ.tareas.map(t => `${t.dia} ${t.tarea.text}`)).toEqual(expect.arrayContaining([
       'jueves Produ Faro - Carga de material', 'viernes Produ Faro - Recogida y vuelta a base',
     ]));
-    expect(produ.tareas.every(t => t.tarea.event === 'Produ Faro' || /Faro/.test(t.tarea.text))).toBe(true);
+    expect(produ.tareas.every(t => t.tarea.event === 'Produ Faro' || /Faro/.test(t.tarea.text || t.tarea.details))).toBe(true);
     expect(r.avisos.every(a => /Produ Faro/.test(a))).toBe(true); // solo avisos de lo propuesto
   });
 
@@ -86,7 +86,7 @@ describe('actualizar el planning desde el calendario', () => {
     s.schedule.viernes.tasks.push({ id: 'v1', text: 'Produ Faro - Limpieza del vehículo', timeFrame: '09:00 - 09:30', event: 'Produ Faro' });
     const { faltan } = eventosQueFaltan(s, APUNTES, { equipo: EQUIPO, ahora: AHORA });
     expect(faltan[0].fechas).toEqual(['2026-10-08', '2026-10-09']);
-    expect(faltan[0].tareas.filter(t => /Limpieza del vehículo/.test(t.tarea.text))).toHaveLength(2);
+    expect(faltan[0].tareas.filter(t => /Limpieza del vehículo/.test(t.tarea.text || t.tarea.details))).toHaveLength(2);
   });
 
   it('BUG evitado: las fases marcadas con la fecha del servicio no duplican ni ocultan el rodaje aunque pasen a otro día', () => {

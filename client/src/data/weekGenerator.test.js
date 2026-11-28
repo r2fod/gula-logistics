@@ -93,10 +93,10 @@ describe('generarBorrador — semana del 22 al 27', () => {
     expect(week.schedule.martes.tasks.some(t => /Cafe.*Carga de material/.test(t.text))).toBe(false);
   });
 
-  it('el evento del martes lleva montaje, supervisión, recogida y limpieza en su día', () => {
+  it('el evento del martes lleva montaje, supervisión y recogida antes de la limpieza', () => {
     const delta = week.schedule.martes.tasks.filter(t => t.text.startsWith('Evento Delta - '));
     expect(delta.map(t => t.text.split(' - ')[1])).toEqual(expect.arrayContaining(['Descarga + Montaje Estructura', 'Supervisión', 'Recogida y vuelta a base']));
-    expect(week.schedule.martes.tasks.some(t => t.text.startsWith('Limpieza Eventos - ') && t.assigned.every(n => ['Lara', 'Nico'].includes(n)))).toBe(true);
+    expect(week.schedule.miercoles.tasks.some(t => t.text.startsWith('Limpieza Eventos - ') && t.assigned.every(n => ['Lara', 'Nico'].includes(n)))).toBe(true);
   });
 
   it('la "descarga" apuntada como boda va como descarga adelantada de la boda del sábado', () => {
@@ -436,9 +436,9 @@ describe('fases operativas según el servicio', () => {
       'Descarga del vehículo en base', 'Limpieza del vehículo',
     ]);
     for (let i = 1; i < delEvento.length; i++) {
-      expect(delEvento[i].timeFrame.slice(0, 5) >= delEvento[i - 1].timeFrame.slice(-5)).toBe(true);
+      if (delEvento[i].dia === delEvento[i - 1].dia) expect(delEvento[i].timeFrame.slice(0, 5) >= delEvento[i - 1].timeFrame.slice(-5)).toBe(true);
     }
-    expect(delEvento.at(-1)).toMatchObject({ location: 'Almacén Base', perfil: 'conductores', personas: 1 });
+    expect(delEvento.at(-1)).toMatchObject({ dia: 'miercoles', location: 'Almacén Base', perfil: 'conductores', personas: 1 });
   });
 
   it('una boda grande prepara más equipo que un cumpleaños pequeño y cierra en base tras la última recogida', () => {
@@ -528,4 +528,18 @@ it('BUG evitado: carga el miércoles para el jueves y el lunes de cola para el m
   ]);
   const cargas = todas(week).filter(t => / - Carga de material$/.test(t.text));
   expect(cargas.map(t => [t.dia, t.fechaServicio])).toEqual([['miercoles', '2026-09-24'], ['lunes', '2026-09-29']]);
+});
+
+it('BUG evitado: un evento de día no tiene limpieza de vajilla ni del vehículo el mismo día', () => {
+  const { week } = generar([{ fecha: '2026-09-24', tipo: 'corporativo', titulo: 'Evento Faro', hora: '12:00', pax: 30 }]);
+  const limpieza = todas(week).filter(t => /Limpieza (?:de vajilla|del vehículo)/.test(t.text));
+  expect(limpieza.map(t => [t.dia, t.fechaServicio])).toEqual([['viernes', '2026-09-24'], ['viernes', '2026-09-24']]);
+});
+
+it('BUG evitado: un evento del lunes deja aviso si la limpieza corresponde al martes siguiente', () => {
+  const { week, resumen } = generar([{ fecha: '2026-09-28', tipo: 'corporativo', titulo: 'Evento Faro', hora: '11:00', pax: 30 }]);
+  expect(todas(week).some(t => /Limpieza (?:de vajilla|del vehículo)/.test(t.text))).toBe(false);
+  expect(resumen.avisosCruceSemana).toEqual(expect.arrayContaining([
+    expect.objectContaining({ fechaServicio: '2026-09-28', mensaje: expect.stringMatching(/limpieza del vehículo y de la vajilla.*martes 29/) }),
+  ]));
 });

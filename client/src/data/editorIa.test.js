@@ -323,6 +323,28 @@ describe('seguimientos en el chat del planning', () => {
     expect(s.schedule.jueves.tasks).toHaveLength(2);
   });
 
+  it('BUG evitado: traslada la limpieza antigua del jueves al viernes tras la descarga', async () => {
+    const s = semana();
+    const limpieza = { id: 'j3', text: 'Limpieza Eventos - Limpieza de vajilla y utensilios (Faro)', timeFrame: '19:00 - 21:00', assigned: ['Eva'], personas: 1 };
+    s.schedule = { jueves: { tasks: [
+      { id: 'j1', text: 'Evento Faro - Descarga + Montaje Estructura', timeFrame: '09:00 - 10:00', assigned: ['Ana'] },
+      limpieza,
+    ] }, viernes: { tasks: [
+      { id: 'v1', text: 'Evento Faro - Descarga del vehículo en base', timeFrame: '09:00 - 11:00', assigned: ['Ana'] },
+    ] } };
+    s.saturdaySpecial = { weddings: [] };
+    s.sundayMonday = { tasks: [] };
+    const equipoLimpieza = [{ name: 'Ana', role: 'Conductor' }, { name: 'Eva', role: 'Limpieza' }];
+    const ahora = new Date(2026, 8, 21);
+    const r = await resolverPeticion({ peticion: 'Optimiza el reparto de la semana', semana: s, equipo: equipoLimpieza, ahora });
+    expect(r.generatedJson.schedule.viernes.tasks.at(-1)).toMatchObject({ text: limpieza.text, timeFrame: '11:00 - 13:00', assigned: ['Eva'] });
+    expect(r.generatedJson.schedule.jueves.tasks).toHaveLength(1);
+    expect(s.schedule.jueves.tasks).toContain(limpieza);
+    s.schedule.jueves.tasks[1] = { ...limpieza, completed: true };
+    const hecha = await resolverPeticion({ peticion: 'Optimiza el reparto de la semana', semana: s, equipo: equipoLimpieza, ahora });
+    expect(hecha.resumen).not.toMatch(/Limpiezas trasladadas/);
+  });
+
   it('optimiza las asignaciones según el cupo de las fases del planning', async () => {
     const s = semana();
     s.schedule.martes.tasks[1].personas = 1;

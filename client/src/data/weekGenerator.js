@@ -222,9 +222,16 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     const ini = alDiaSiguiente ? 9 * 60 : finRecogida;
     const finDescarga = ini + perfil.descargar;
     const comun = { dia: diaBase, evento: evento.nombre, fechaServicio: evento.fecha };
-    if (perfil.vajilla) retornosConVajilla.push({ evento, indice, fin: finDescarga });
     nueva({ ...comun, ini, fin: finDescarga, accion: 'Descarga del vehículo en base', n: perfil.personas, pool: 'carga' });
-    nueva({ ...comun, ini: finDescarga, fin: finDescarga + perfil.lavar, accion: 'Limpieza del vehículo', pool: 'conductores' });
+    const indiceLimpieza = Math.max(indice, DIAS.indexOf(diaDeFecha(evento.fecha)) + 1);
+    const diaLimpieza = DIAS[indiceLimpieza];
+    if (!diaLimpieza) {
+      avisarCruce(evento, perfil.vajilla ? 'la limpieza del vehículo y de la vajilla' : 'la limpieza del vehículo');
+      return;
+    }
+    const inicioLimpieza = Math.max(9 * 60, indiceLimpieza === indice ? finDescarga : 0);
+    if (perfil.vajilla) retornosConVajilla.push({ evento, indice: indiceLimpieza, fin: inicioLimpieza });
+    nueva({ ...comun, dia: diaLimpieza, ini: inicioLimpieza, fin: inicioLimpieza + perfil.lavar, accion: 'Limpieza del vehículo', pool: 'conductores' });
   };
 
   eventos.forEach(e => {

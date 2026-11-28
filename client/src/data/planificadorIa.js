@@ -217,7 +217,7 @@ export function contextoParaPrompt({ semana = null, equipo = [], disponibles = n
   if (camiones.length) lineas.push(`CAMIONES de la semana: ${camiones.join(', ')}.`);
   const eventos = (semana?.events || []).filter(e => e?.name).map(e => `${e.name}${Number(e.pax) > 0 ? ` (${e.pax} pax)` : ''}`);
   if (eventos.length) lineas.push(`EVENTOS de la semana: ${eventos.join(', ')}.`);
-  lineas.push('Carga de material el día natural anterior al evento, después de preparar y antes del montaje. La carga del martes corresponde al lunes de cola anterior.');
+  lineas.push('Carga de material el día natural anterior al evento, después de preparar y antes del montaje. La carga del martes corresponde al lunes de cola anterior. Limpia vajilla y vehículo a partir del día siguiente al evento y después de descargar en base.');
   const carga = semana ? estimarHorasPlanning(semana, equipo).porPersona.filter(p => p.horas > 0) : [];
   if (carga.length) lineas.push(`HORAS YA PLANIFICADAS por persona (para repartir la carga): ${carga.map(p => `${p.nombre} ${formatearHoras(p.horas)}`).join(', ')}.`);
   return lineas.join('\n');

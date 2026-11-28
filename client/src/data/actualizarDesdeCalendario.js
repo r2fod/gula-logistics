@@ -110,7 +110,7 @@ export function eventosQueFaltan(semana, apuntes = [], { equipo = [], ahora = ne
   grupos.forEach(g => {
     const corto = plano(g.nombre.replace(/^(Evento|Boda|Comunión)\s+/i, ''));
     g.tareas = generadas.filter(x => x.tarea.event === g.nombre
-      || (x.tarea.event === 'Limpieza Eventos' && corto && plano(x.tarea.text || '').includes(`(${corto}`)));
+      || (x.tarea.event === 'Limpieza Eventos' && corto && g.fechas.includes(x.tarea.fechaServicio) && plano(x.tarea.text || x.tarea.details || '').endsWith(`(${corto})`)));
   });
   // Cada recado, su fila con su tarea (el generador junta los del mismo día y hora en una).
   const usadas = new Set(grupos.flatMap(g => g.tareas.map(t => t.clave)));

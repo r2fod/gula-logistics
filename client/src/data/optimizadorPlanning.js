@@ -265,7 +265,79 @@ export function reajustarSemana(semana, { equipo = [], restricciones = [], limit
   return { semana: nueva, cambios, avisos };
 }
 
-const horaDeCarga = min => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+const horaDeTarea = min => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+
+function moverTarea(semana, tarea, origen, destino, inicio, duracion) {
+  const { details, text, targetDay, ...datos } = tarea;
+  const lista = getTaskListForDay(semana, origen).filter(t => t !== tarea);
+  const sinTarea = { ...semana, ...buildTaskListPatch(semana, origen, lista) };
+  const tareas = getTaskListForDay(sinTarea, destino);
+  const movida = {
+    ...datos, id: idLibreDeTarea(tareas, PREFIJO_ID[destino] || 's'),
+    timeFrame: `${horaDeTarea(inicio)} - ${horaDeTarea(inicio + duracion)}`,
+    ...(destino === 'sabado' ? { details: text || details } : { text: text || details }),
+    ...(['domingo', 'lunes'].includes(destino) ? { targetDay: NOMBRE_DIA[destino] } : {}),
+  };
+  return { ...sinTarea, ...buildTaskListPatch(sinTarea, destino, [...tareas, movida]) };
+}
+
+const nombreSinTipo = nombre => plano(nombre).replace(/^(evento|boda|comunion|cumpleanos|produccion)\s+/, '');
+const partesTarea = texto => texto.split(/\s[-—–]\s/);
+
+function retrasarLimpiezas(base, rango, opciones) {
+  if (!rango || !base.semana) return base;
+  let resultado = base;
+  let limpiezasRetrasadas = 0;
+  const avisosLimpieza = [];
+  const tareas = tareasDelPlanning(base.semana);
+  const isoDelDia = dia => aIso(resolveTaskDate(rango, dia));
+  const diaDeFecha = fecha => DIAS.find(dia => isoDelDia(dia) === fecha);
+  for (const limpieza of tareas) {
+    const [evento, accion = ''] = partesTarea(limpieza.texto);
+    if (!/^Limpieza (?:de vajilla y utensilios|del veh[ií]culo)\b/i.test(accion) || limpieza.hecha) continue;
+    const fecha = resolveTaskDate(rango, limpieza.dia);
+    if (new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate(), 0, limpieza.ini) <= opciones.ahora) continue;
+    const nombre = accion.match(/\((.+)\)$/)?.[1] || evento;
+    const relacionadas = tareas.filter(t => nombreSinTipo(partesTarea(t.texto)[0]) === nombreSinTipo(nombre));
+    const servicios = [...new Set(relacionadas.filter(t => /^(?:Descarga \+ Montaje|Comida y montaje final|Entrega y descarga)/i.test(partesTarea(t.texto)[1] || ''))
+      .map(t => t.fechaServicio || isoDelDia(t.dia)))];
+    const fechaServicio = limpieza.fechaServicio || (servicios.length === 1 ? servicios[0] : null);
+    if (!fechaServicio) {
+      avisosLimpieza.push(`${nombre}: confirma a qué servicio pertenece la limpieza antes de cambiar su fecha.`);
+      continue;
+    }
+    const diaServicio = diaDeFecha(fechaServicio);
+    if (!diaServicio) continue;
+    const descargas = relacionadas.filter(t => /^(?:Descarga del veh[ií]culo en base|Recogida y vuelta a base)/i.test(partesTarea(t.texto)[1] || '')
+      && (t.fechaServicio ? t.fechaServicio === fechaServicio : servicios.length === 1) && DIA_IDX[t.dia] >= DIA_IDX[diaServicio]);
+    const limiteRetorno = Math.max(0, ...descargas.map(t => DIA_IDX[t.dia] * 1440 + t.fin));
+    const minimo = Math.max((DIA_IDX[diaServicio] + 1) * 1440, limiteRetorno);
+    if (DIA_IDX[limpieza.dia] * 1440 + limpieza.ini >= minimo) continue;
+    const original = resultado.semana;
+    const tarea = getTaskListForDay(original, limpieza.dia).find(t => t && esTareaActiva(t) && !t.completedAt && !t.completed && (t.text || t.details) === limpieza.texto);
+    if (!tarea) continue;
+    const duracion = limpieza.fin - limpieza.ini;
+    for (let indice = Math.floor(minimo / 1440); indice < DIAS.length; indice++) {
+      const dia = DIAS[indice];
+      const primeraHora = Math.max(9 * 60, minimo - indice * 1440);
+      for (let ini = Math.ceil(primeraHora / 30) * 30; ini + duracion <= 22 * 60; ini += 30) {
+        const semana = moverTarea(original, tarea, limpieza.dia, dia, ini, duracion);
+        const prueba = reajustarSemana(semana, opciones);
+        const asignada = getTaskListForDay(prueba.semana, dia).at(-1);
+        if (asignada.assigned.length < (limpieza.personas || Math.max(1, limpieza.asignados.length))
+          || prueba.avisos.some(a => !resultado.avisos.includes(a))) continue;
+        resultado = { ...resultado, ...prueba, cambios: [...resultado.cambios, ...prueba.cambios] };
+        limpiezasRetrasadas += 1;
+        break;
+      }
+      if (resultado.semana !== original) break;
+    }
+    if (resultado.semana === original) avisosLimpieza.push(minimo >= DIAS.length * 1440
+      ? `${nombre}: la limpieza corresponde a la semana siguiente.`
+      : `${nombre}: busca un turno con equipo disponible para la limpieza a partir del día siguiente al evento.`);
+  }
+  return { ...resultado, limpiezasRetrasadas, avisos: [...resultado.avisos, ...avisosLimpieza] };
+}
 
 function adelantarCargas(base, rango, opciones) {
   if (!rango || !base.semana) return base;
@@ -292,7 +364,6 @@ function adelantarCargas(base, rango, opciones) {
       avisosCarga.push(`${nombre}: la carga corresponde al lunes de la semana anterior. Revísala allí.`);
       continue;
     }
-    const destino = getTaskListForDay(resultado.semana, anterior);
     const preparaciones = vigentes.filter(t => esDelEvento(t) && /preparaci[oó]n.*checklist/i.test(t.texto)
       && (!carga.fechaServicio || !t.fechaServicio || t.fechaServicio === carga.fechaServicio));
     const finPrep = Math.max(16 * 60, ...preparaciones.filter(t => t.dia === anterior).map(t => t.fin));
@@ -303,13 +374,7 @@ function adelantarCargas(base, rango, opciones) {
     for (let ini = finPrep; !preparaDespues && ini + duracion <= 21 * 60; ini += 30) {
       if (new Date(fechaAnterior.getFullYear(), fechaAnterior.getMonth(), fechaAnterior.getDate(), 0, ini) <= opciones.ahora) continue;
       if (vigentes.some(t => t.dia === anterior && esDelEvento(t) && /montaje|descarga adelantada/i.test(t.texto.split(/\s[-—–]\s/).at(-1)) && ini + duracion > t.ini)) continue;
-      const { details, text, targetDay, ...datos } = tarea;
-      const movida = { ...datos, id: idLibreDeTarea(destino, PREFIJO_ID[anterior] || 's'), timeFrame: `${horaDeCarga(ini)} - ${horaDeCarga(ini + duracion)}`,
-        ...(anterior === 'sabado' ? { details: text || details } : { text: text || details }),
-        ...(anterior === 'domingo' ? { targetDay: 'Domingo' } : {}) };
-      const sinCarga = { ...original, ...buildTaskListPatch(original, carga.dia, origen.filter(t => t !== tarea)) };
-      const listaDestino = getTaskListForDay(sinCarga, anterior);
-      const semana = { ...sinCarga, ...buildTaskListPatch(sinCarga, anterior, [...listaDestino, movida]) };
+      const semana = moverTarea(original, tarea, carga.dia, anterior, ini, duracion);
       const prueba = reajustarSemana(semana, opciones);
       const asignada = getTaskListForDay(prueba.semana, anterior).at(-1);
       if (asignada.assigned.length < (carga.personas || Math.max(1, carga.asignados.length))
@@ -336,15 +401,16 @@ export function optimizarOrganizacion(semana, opciones) {
     ? { ...t, active: false } : t);
   const limpiezaRetirada = ajustadas.some((t, i) => t !== tareas[i]);
   if (limpiezaRetirada) semana = { ...semana, schedule: { ...semana.schedule, miercoles: { ...dia, tasks: ajustadas } } };
+  const finalizar = propuesta => retrasarLimpiezas(adelantarCargas(propuesta, rango, opciones), rango, opciones);
   const base = { ...reajustarSemana(semana, opciones), limpiezaRetirada };
   const martes = rango?.start;
   const listaMartes = semana?.schedule?.martes?.tasks || [];
-  if (base.error || !martes || martes <= ahora || festivoEn(aIso(martes)) || listaMartes.some(esTareaActiva)) return adelantarCargas(base, rango, opciones);
+  if (base.error || !martes || martes <= ahora || festivoEn(aIso(martes)) || listaMartes.some(esTareaActiva)) return finalizar(base);
 
   const listaMiercoles = semana?.schedule?.miercoles?.tasks || [];
   const preparaciones = listaMiercoles.filter(t => t && esTareaActiva(t) && !t.completed && !t.completedAt
     && / - Preparaci[oó]n y organizaci[oó]n de material/i.test(t.text || '') && tramoDeHorario(t.timeFrame));
-  if (preparaciones.length < 2) return adelantarCargas(base, rango, opciones);
+  if (preparaciones.length < 2) return finalizar(base);
 
   for (const tarea of preparaciones) {
     const movida = { ...tarea, id: idLibreDeTarea(listaMartes, 'm') };
@@ -357,7 +423,7 @@ export function optimizarOrganizacion(semana, opciones) {
     const asignados = prueba.semana.schedule.martes.tasks.at(-1).assigned;
     const avisosPrevios = new Set(base.avisos);
     if (asignados.length >= (Number(tarea.personas) || Math.max(1, tarea.assigned?.length || 0))
-      && prueba.avisos.every(a => avisosPrevios.has(a))) return adelantarCargas({ ...prueba, limpiezaRetirada, preparacionAdelantada: true }, rango, opciones);
+      && prueba.avisos.every(a => avisosPrevios.has(a))) return finalizar({ ...prueba, limpiezaRetirada, preparacionAdelantada: true });
   }
-  return adelantarCargas(base, rango, opciones);
+  return finalizar(base);
 }
