@@ -113,7 +113,9 @@ describe('generarBorrador — semana del 22 al 27', () => {
   });
 
   it('la boda del sábado va a la lista de bodas (montaje + recogida) y el domingo lleva su recogida con targetDay', () => {
-    expect(week.saturdaySpecial.weddings.map(w => w.event)).toEqual(['Boda Marta e Ivan', 'Boda Marta e Ivan']);
+    expect(week.saturdaySpecial.weddings.filter(w => w.event === 'Boda Marta e Ivan').map(w => w.details)).toEqual([
+      expect.stringContaining('montaje final'), expect.stringContaining('Recogida del evento'),
+    ]);
     expect(week.saturdaySpecial.title).toContain('300 pax');
     const dom = week.sundayMonday.tasks.filter(t => t.targetDay === 'Domingo');
     expect(dom.some(t => /Terminar de recoger/.test(t.text))).toBe(true);
@@ -422,6 +424,66 @@ describe('generarBorrador — producciones (rodajes) y cumpleaños', () => {
     const delMiercoles = todas(week).filter(t => t.dia === 'miercoles');
     expect(delMiercoles.length).toBeGreaterThan(0);
     delMiercoles.forEach(t => expect(t.assigned.some(p => ['Bruno', 'Carlos', 'Diego', 'Rafael'].includes(p))).toBe(false));
+  });
+});
+
+describe('fases operativas según el servicio', () => {
+  it('BUG evitado: un evento del martes tiene preparación y deja la descarga y limpieza del vehículo para después de recoger', () => {
+    const { week } = generar([{ fecha: '2026-09-22', tipo: 'comunion', titulo: 'Comida de Olmo', pax: 30, hora: '16:00' }]);
+    const delEvento = todas(week).filter(t => t.event === 'Comunión Comida de Olmo');
+    expect(delEvento.map(t => t.text.split(' - ')[1])).toEqual([
+      'Preparación y organización de material (checklist)',
+      'Carga de material', 'Descarga + Montaje Estructura', 'Recogida y vuelta a base',
+      'Descarga del vehículo en base', 'Limpieza del vehículo',
+    ]);
+    for (let i = 1; i < delEvento.length; i++) {
+      expect(delEvento[i].timeFrame.slice(0, 5) >= delEvento[i - 1].timeFrame.slice(-5)).toBe(true);
+    }
+    expect(delEvento.at(-1)).toMatchObject({ location: 'Almacén Base', perfil: 'conductores', personas: 1 });
+  });
+
+  it('una boda grande prepara más equipo que un cumpleaños pequeño y cierra en base tras la última recogida', () => {
+    const { week } = generar([
+      { fecha: '2026-09-26', tipo: 'boda', titulo: 'Boda Finca Olmo', pax: 180, hora: '18:00' },
+      { fecha: '2026-09-25', tipo: 'cumpleanos', titulo: 'Cumpleaños en Sala Norte', pax: 20, hora: '12:00' },
+    ]);
+    const tareas = todas(week);
+    const carga = (nombre) => tareas.find(t => t.event === nombre && /Carga de material/.test(t.text || t.details));
+    expect(carga('Boda Finca Olmo').personas).toBeGreaterThan(carga('Cumpleaños en Sala Norte').personas);
+    const domingo = tareas.filter(t => t.event === 'Boda Finca Olmo' && t.dia === 'domingo');
+    expect(domingo.map(t => t.text.split(' - ')[1])).toEqual(['Terminar de recoger en el sitio', 'Descarga del vehículo en base', 'Limpieza del vehículo']);
+    expect(domingo[1].timeFrame.slice(0, 5)).toBe(domingo[0].timeFrame.slice(-5));
+  });
+
+  it('una entrega sin regreso de material, una visita y un recado no se convierten en eventos con montaje y desmontaje', () => {
+    const { week } = generar([
+      { fecha: '2026-09-24', tipo: 'corporativo', titulo: 'Desayuno Olmo (solo entrega)', pax: 18, hora: '11:00' },
+      { fecha: '2026-09-24', tipo: 'produccion', titulo: 'Visita técnica a Sala Norte' },
+      { fecha: '2026-09-24', tipo: 'recogida', titulo: 'Recoger cajas 08:00' },
+    ]);
+    expect(todas(week).map(t => t.text?.split(' - ')[1])).toEqual([
+      'Preparación y organización de material (checklist)', 'Recoger cajas', 'Carga de material', 'Entrega y descarga de material',
+    ]);
+  });
+
+  it('BUG evitado: si el cierre cae después de la medianoche del lunes, avisa de que va a la semana siguiente', () => {
+    const { week, resumen } = generar([{ fecha: '2026-09-28', tipo: 'produccion', titulo: 'Rodaje Norte', pax: 70, hora: '20:00' }]);
+    expect(todas(week).map(t => t.text).join('\n')).not.toMatch(/Descarga del vehículo en base|Limpieza del vehículo/);
+    expect(resumen.avisos).toContain('Rodaje Norte: la descarga en base y la limpieza del vehículo quedan para la semana siguiente (martes 29).');
+  });
+
+  it('escalona las cargas y los montajes cuando un mismo equipo debe cubrir dos eventos', () => {
+    const { week } = generar([
+      { fecha: '2026-09-24', tipo: 'corporativo', titulo: 'Comida de Olmo', pax: 35, hora: '15:00' },
+      { fecha: '2026-09-24', tipo: 'corporativo', titulo: 'Comida de Sala Norte', pax: 35, hora: '15:00' },
+    ], ROSTER, { personasElegidas: ['Bruno', 'Carlos'] });
+    const cargas = week.schedule.jueves.tasks.filter(t => /Carga de material/.test(t.text));
+    expect(cargas).toHaveLength(2);
+    expect(cargas[0].timeFrame.slice(-5) <= cargas[1].timeFrame.slice(0, 5)).toBe(true);
+    cargas.forEach(t => expect(t.assigned).toHaveLength(t.personas));
+    const montajes = week.schedule.jueves.tasks.filter(t => /Descarga \+ Montaje/.test(t.text));
+    expect(montajes).toHaveLength(2);
+    montajes.forEach(t => expect(t.assigned).toHaveLength(t.personas));
   });
 });
 

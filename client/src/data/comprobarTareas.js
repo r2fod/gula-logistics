@@ -1,5 +1,5 @@
 import { plano } from '../utils/texto';
-import { getDayLabel } from './taskPlanning';
+import { buildTaskListPatch, getDayLabel, getTaskListForDay } from './taskPlanning';
 import { tareasActivas } from './checklistSemana';
 import { tipoDeTarea, personasPorTipo } from './aprendizajeFichajes';
 import { personaDelFichaje } from './nombresTrabajadores';
@@ -110,15 +110,10 @@ export function tareasNuevas(original, propuesta) {
     .map(x => ({ dia: x.dia, clave: x.tarea.id || x.tarea.details, texto: String(x.texto || '').trim(), personas: x.tarea.assigned || [] }));
 }
 
-// Cambia quién hace una tarea nueva de la propuesta (por su `clave`), sin tocar nada más.
-export function asignarEnPropuesta(propuesta, clave, personas) {
-  const cambiar = (t) => ((t?.id || t?.details) === clave ? { ...t, assigned: personas } : t);
-  return {
-    ...propuesta,
-    schedule: Object.fromEntries(Object.entries(propuesta.schedule || {}).map(([d, x]) => [d, { ...x, tasks: (x?.tasks || []).map(cambiar) }])),
-    saturdaySpecial: { ...propuesta.saturdaySpecial, weddings: (propuesta.saturdaySpecial?.weddings || []).map(cambiar) },
-    sundayMonday: { ...propuesta.sundayMonday, tasks: (propuesta.sundayMonday?.tasks || []).map(cambiar) },
-  };
+// El identificador de una tarea solo es único dentro de su lista.
+export function asignarEnPropuesta(propuesta, { dia, tarea }, personas) {
+  const lista = getTaskListForDay(propuesta, dia).map(t => t === tarea ? { ...t, assigned: personas } : t);
+  return { ...propuesta, ...buildTaskListPatch(propuesta, dia, lista) };
 }
 
 // Tipos de tarea por cómo se nombran en una pregunta («¿quién suele hacer las cargas?»).

@@ -176,7 +176,7 @@ export function tareasDelPlanning(semana) {
     if (!tramo) return;
     out.push({
       clave: `${lista}|${indice}`, lista, indice, dia, ...tramo, texto: String(texto || '').trim(),
-      asignados: Array.isArray(t.assigned) ? t.assigned : [], hecha: !!t.completed, perfil: t.perfil || null, personas: Number(t.personas) || null,
+      asignados: Array.isArray(t.assigned) ? t.assigned : [], hecha: !!t.completed, perfil: t.perfil || null, personas: Number(t.personas) || null, fechaServicio: t.fechaServicio || null,
     });
   };
   DIAS.slice(0, 4).forEach(d => (semana?.schedule?.[d]?.tasks || []).forEach((t, i) => anadir(d, i, d, t, t?.text)));
@@ -206,9 +206,11 @@ export function revisarPlanning(semana, { restricciones = [], limites = LIMITES_
 // Vuelve a repartir la gente de una semana respetando la disponibilidad y los límites.
 //   modo 'reparar'    → solo cambia a quien ya no puede (o se solapa); el resto se queda.
 //   modo 'equilibrar' → reparte de nuevo todas las tareas pendientes.
+// `ajustarACupo` usa el cupo registrado por fase aunque hoy tenga más gente asignada.
+// `conservarFases` mantiene las fases generadas como tareas fijas durante la revisión automática.
 // Lo hecho y lo que ya ha empezado no se toca nunca.
 // → { semana, cambios: [{ etiqueta, sale, entra }], avisos } o { error }
-export function reajustarSemana(semana, { equipo = [], restricciones = [], limites = LIMITES_POR_DEFECTO, ahora = new Date(), modo = 'reparar' } = {}) {
+export function reajustarSemana(semana, { equipo = [], restricciones = [], limites = LIMITES_POR_DEFECTO, ahora = new Date(), modo = 'reparar', ajustarACupo = false, conservarFases = false } = {}) {
   const rango = getWeekRange(semana, ahora);
   if (!rango) return { error: 'No se pueden leer las fechas de la semana (meta.dateRange).' };
   const equipoActivo = equipoParaReparto(equipo, semana);
@@ -219,7 +221,7 @@ export function reajustarSemana(semana, { equipo = [], restricciones = [], limit
     const fecha = resolveTaskDate(rango, t.dia);
     return !!fecha && new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate(), 0, t.ini) <= ahora;
   };
-  const fijas = todas.filter(t => t.hecha || empezada(t));
+  const fijas = todas.filter(t => t.hecha || (conservarFases && t.fechaServicio) || empezada(t));
   const libres = todas.filter(t => !fijas.includes(t)).sort((a, b) => DIA_IDX[a.dia] - DIA_IDX[b.dia] || a.ini - b.ini);
 
   // En 'reparar' se quedan quienes siguen pudiendo (por orden de hora, sin solaparse).
@@ -240,7 +242,7 @@ export function reajustarSemana(semana, { equipo = [], restricciones = [], limit
     fijas: fijas.map(t => ({ clave: t.clave, dia: t.dia, ini: t.ini, fin: t.fin, personas: t.asignados })),
     tareas: libres.map(t => ({
       clave: t.clave, dia: t.dia, ini: t.ini, fin: t.fin, etiqueta: etiquetaDe(t),
-      n: Math.max(t.personas || 0, t.asignados.length, 1),
+      n: (ajustarACupo && t.personas) || Math.max(t.personas || 0, t.asignados.length, 1),
       candidatos: candidatosDePerfil(pools, t.perfil || perfilDeTarea(t.texto, t.asignados, pools)).map(p => p.name),
       fijos: quedan[t.clave],
     })),

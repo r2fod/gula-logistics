@@ -266,12 +266,22 @@ describe('useWeeks — deshacer lo último que aplicó Gemini', () => {
   it('si el guardado falla no se ofrece deshacer', async () => {
     const { saveWeeksToAPI } = await import('../data/apiService');
     const { result } = montar();
+    const antes = result.current.activeWeek;
     saveWeeksToAPI.mockResolvedValueOnce(null);
-    // Con el guardado fallido la app se queda esperando a que se cierre su aviso de
-    // error: no se espera a eso, solo a que termine el intento de guardar.
-    await act(async () => { result.current.handleApplyGeminiSchedule({ schedule: {} }); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { expect(await result.current.handleApplyGeminiSchedule({ schedule: {} })).toBe(false); });
     expect(saveWeeksToAPI).toHaveBeenCalled();
     expect(result.current.deshacerIa).toBeNull();
+    expect(result.current.activeWeek).toBe(antes);
+  });
+
+  it('guarda el equipo y los límites que se revisaron en el chat', async () => {
+    const { saveWeeksToAPI } = await import('../data/apiService');
+    const { result } = montar();
+    saveWeeksToAPI.mockResolvedValueOnce({ success: true, data: {} });
+    await act(async () => {
+      expect(await result.current.handleApplyGeminiSchedule({ personasElegidas: ['Ana'], limites: { maxPersonasLogistica: 2 } })).toBe(true);
+    });
+    expect(result.current.activeWeek.meta).toMatchObject({ personasElegidas: ['Ana'], limites: { maxPersonasLogistica: 2 } });
   });
 });
 

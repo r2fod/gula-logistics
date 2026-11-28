@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { diffSemana, avisosDeSemana, tareasDeSemana } from './diffSemana';
+import { diffSemana, avisosDeSemana, avisosDePropuesta, tareasDeSemana } from './diffSemana';
 
 const actual = {
   trucks: [{ name: 'Camión Norte (Propio)' }],
@@ -42,6 +42,22 @@ describe('diffSemana', () => {
     w.schedule.martes.tasks[1].active = false;
     expect(tareasDeSemana(w).map(t => `${t.dia}:${t.texto}`)).toEqual(['martes:Boda A - Carga', 'sabado:Boda: Finca (Camión Norte)', 'domingo:Devolución']);
   });
+
+  it('BUG evitado: fases del sábado con el mismo lugar y camión conservan su nombre en la propuesta', () => {
+    const base = structuredClone(actual);
+    const camion = base.saturdaySpecial.weddings[0];
+    base.saturdaySpecial.weddings = [
+      { ...camion, details: 'Boda A - Montaje', timeFrame: '12:00 - 14:00' },
+      { ...camion, details: 'Boda A - Recogida', timeFrame: '22:00 - 00:30' },
+    ];
+    const propuesta = structuredClone(base);
+    propuesta.saturdaySpecial.weddings[0].truck = 'Camión Sur';
+    propuesta.saturdaySpecial.weddings[1].assigned = ['Luis'];
+    expect(diffSemana(base, propuesta).porDia[0].cambiadas).toEqual([
+      { texto: 'Boda A - Montaje', cambios: ['vehículo: Camión Norte → Camión Sur'] },
+      { texto: 'Boda A - Recogida', cambios: ['entra Luis', 'sale Ana'] },
+    ]);
+  });
 });
 
 describe('avisosDeSemana', () => {
@@ -62,5 +78,24 @@ describe('avisosDeSemana', () => {
 
   it('una semana bien hecha no da avisos (camión de la flota aunque lleve paréntesis)', () => {
     expect(avisosDeSemana(actual, { equipo })).toEqual([]);
+  });
+
+  it('comprueba los límites del borrador frente a los límites antes de proponer el cambio', () => {
+    const base = structuredClone(actual);
+    base.meta = { limites: { maxHorasDia: 10 } };
+    base.saturdaySpecial.weddings[0].timeFrame = '10:00 - 20:00';
+    const propuesta = { ...base, limites: { maxHorasDia: 9 } };
+    expect(avisosDePropuesta({ actual: base, propuesta, equipo })).toEqual([expect.stringMatching(/Ana tiene 10\s+h.*más de 9/)]);
+  });
+
+  it('recalcula la falta de personal tras editar a mano y no duplica el aviso del reparto', () => {
+    const propuesta = structuredClone(actual);
+    const carga = propuesta.schedule.martes.tasks[0];
+    carga.personas = 2;
+    const extra = 'Martes: Boda A - Carga: solo 1 de 2 personas libres (disponibilidad, descansos o solapes).';
+    expect(avisosDePropuesta({ actual, propuesta, equipo, extra: [extra] })).toEqual([extra]);
+    expect(avisosDePropuesta({ actual, propuesta, equipo })).toEqual(['Martes: Boda A - Carga — 1 de 2 personas asignadas.']);
+    carga.assigned = [];
+    expect(avisosDePropuesta({ actual, propuesta, equipo })).toEqual(['Martes: Boda A - Carga — sin nadie asignado (requiere 2).']);
   });
 });

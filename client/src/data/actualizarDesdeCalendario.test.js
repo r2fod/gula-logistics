@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { anadirAlPlanning, eventosQueFaltan, fechasParaCalendario, mismoEvento } from './actualizarDesdeCalendario';
 import { tareasDelPlanning } from './optimizadorPlanning';
+import { generarBorrador } from './weekGenerator';
 
 // Equipo y calendario FICTICIOS con la misma forma que los reales.
 const EQUIPO = [
@@ -78,6 +79,25 @@ describe('actualizar el planning desde el calendario', () => {
     expect(r.faltan.map(e => e.fechas)).toEqual([['2026-10-09']]);
     expect(r.faltan[0].tareas.some(t => t.dia === 'jueves')).toBe(false); // ese día ya está
     expect(r.faltan[0].tareas.filter(t => t.dia === 'viernes').length).toBeGreaterThan(0);
+  });
+
+  it('BUG evitado: la limpieza del vehículo no equivale al servicio de rodaje de ese día', () => {
+    const s = semana();
+    s.schedule.viernes.tasks.push({ id: 'v1', text: 'Produ Faro - Limpieza del vehículo', timeFrame: '09:00 - 09:30', event: 'Produ Faro' });
+    const { faltan } = eventosQueFaltan(s, APUNTES, { equipo: EQUIPO, ahora: AHORA });
+    expect(faltan[0].fechas).toEqual(['2026-10-08', '2026-10-09']);
+    expect(faltan[0].tareas.filter(t => /Limpieza del vehículo/.test(t.tarea.text))).toHaveLength(2);
+  });
+
+  it('BUG evitado: las fases marcadas con la fecha del servicio no duplican ni ocultan el rodaje aunque pasen a otro día', () => {
+    const jueves = { fecha: '2026-10-08', tipo: 'produccion', titulo: 'Rodaje Olmo', pax: 40, hora: '22:00' };
+    const viernes = { ...jueves, fecha: '2026-10-09', hora: '13:00' };
+    const { week } = generarBorrador({ inicio: new Date(2026, 9, 6), apuntes: [jueves], roster: EQUIPO, ahora: AHORA });
+    expect(week.schedule.viernes.tasks).toContainEqual(expect.objectContaining({ text: 'Rodaje Olmo - Limpieza del vehículo', fechaServicio: jueves.fecha }));
+    const { faltan } = eventosQueFaltan(week, [jueves, viernes], { equipo: EQUIPO, ahora: AHORA });
+    expect(faltan.map(e => e.fechas)).toEqual([[viernes.fecha]]);
+    const actualizada = anadirAlPlanning(week, faltan.flatMap(e => e.tareas), faltan);
+    expect(eventosQueFaltan(actualizada, [jueves, viernes], { equipo: EQUIPO, ahora: AHORA }).faltan).toEqual([]);
   });
 
   it('BUG evitado: al añadir desde el calendario se respeta el equipo elegido para la semana', () => {

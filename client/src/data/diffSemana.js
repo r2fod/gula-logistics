@@ -2,8 +2,9 @@ import { getWeddingTaskName, normalizarEtiquetaTarea } from './eventNaming';
 import { esTareaActiva } from './taskPlanning';
 import { plano } from '../utils/texto';
 import { tramoDeHorario } from './horarios';
-import { revisarPlanning } from './optimizadorPlanning';
-import { limitesDe, restriccionesDelEquipo, restriccionesEfectivas } from './disponibilidad';
+import { revisarPlanning, tareasDelPlanning } from './optimizadorPlanning';
+import { limitesDe, NOMBRE_DIA, restriccionesDelEquipo, restriccionesEfectivas } from './disponibilidad';
+import { ajustesDePropuesta } from './propuestaPlanning';
 
 // Qué cambia entre la semana actual y la que propone Gemini, y qué hay que
 // revisar antes de aplicarla (CLAUDE.md: la IA puede inventar asignaciones o
@@ -20,10 +21,10 @@ export function tareasDeSemana(semana) {
   const tareas = [];
   const anadir = (dia, t, texto) => {
     if (!t || !esTareaActiva(t)) return;
-    tareas.push({ dia, id: t.id || null, texto: String(texto || '').trim(), horario: t.timeFrame || '', asignados: Array.isArray(t.assigned) ? t.assigned : [] });
+    tareas.push({ dia, id: t.id || null, texto: String(texto || '').trim(), horario: t.timeFrame || '', asignados: Array.isArray(t.assigned) ? t.assigned : [], vehiculo: t.truck || '' });
   };
   Object.entries(semana.schedule || {}).forEach(([dia, d]) => (d?.tasks || []).forEach(t => anadir(dia, t, typeof t === 'object' ? t.text : t)));
-  (semana.saturdaySpecial?.weddings || []).forEach(b => anadir('sabado', b, getWeddingTaskName(b)));
+  (semana.saturdaySpecial?.weddings || []).forEach(b => anadir('sabado', b, b?.details || getWeddingTaskName(b)));
   (semana.sundayMonday?.tasks || []).forEach(t => anadir(/domingo/i.test(t?.targetDay || '') ? 'domingo' : 'lunes', t, t?.text));
   return tareas;
 }
@@ -50,6 +51,7 @@ export function diffSemana(actual, propuesta) {
       const cambios = [];
       if (previa.texto !== t.texto) cambios.push(`texto: «${previa.texto}» → «${t.texto}»`);
       if ((previa.horario || '') !== (t.horario || '')) cambios.push(`horario: ${previa.horario || 'sin hora'} → ${t.horario || 'sin hora'}`);
+      if (previa.vehiculo !== t.vehiculo) cambios.push(`vehículo: ${previa.vehiculo || 'sin asignar'} → ${t.vehiculo || 'sin asignar'}`);
       const entran = t.asignados.filter(n => !previa.asignados.includes(n));
       const salen = previa.asignados.filter(n => !t.asignados.includes(n));
       if (entran.length) cambios.push(`entra ${entran.join(', ')}`);
@@ -115,11 +117,21 @@ export function avisosDeSemana(semana, { equipo = [], camiones = [] } = {}) {
 // disponibilidad o los límites de horas. Lo que ya pasaba antes no se repite.
 // `restricciones`: las de la propuesta si trae otras (null = las de la semana).
 export function avisosDePropuesta({ actual = null, propuesta, equipo = [], camiones = [], restricciones = null, extra = [] }) {
-  const limites = limitesDe(actual);
   const antes = restriccionesEfectivas(actual, equipo);
-  const previos = new Set(actual ? revisarPlanning(actual, { restricciones: antes, limites }) : []);
+  const previos = new Set(actual ? revisarPlanning(actual, { restricciones: antes, limites: limitesDe(actual) }) : []);
+  const plan = { ...actual, ...propuesta, meta: { ...actual?.meta, ...propuesta?.meta, ...ajustesDePropuesta(propuesta) } };
+  const despues = restricciones ? [...restriccionesDelEquipo(equipo), ...restricciones] : restriccionesEfectivas(plan, equipo);
+  const cobertura = tareasDelPlanning(plan).flatMap(t => {
+    const n = t.personas || 1;
+    if (t.hecha || t.asignados.length >= n) return [];
+    const etiqueta = `${NOMBRE_DIA[t.dia]}: ${t.texto}`;
+    if (extra.some(a => a.startsWith(`${etiqueta}: solo `) && a.includes(' libre'))) return [];
+    const detalle = t.asignados.length ? `${t.asignados.length} de ${n} personas asignadas` : `sin nadie asignado (requiere ${n})`;
+    return [`${etiqueta} — ${detalle}.`];
+  });
   const nuevos = [
-    ...revisarPlanning({ ...(actual || {}), ...propuesta }, { restricciones: restricciones ? [...restriccionesDelEquipo(equipo), ...restricciones] : antes, limites }),
+    ...revisarPlanning(plan, { restricciones: despues, limites: limitesDe(plan) }),
+    ...cobertura,
     ...extra,
   ].filter(a => !previos.has(a));
   return [...new Set([...avisosDeSemana(propuesta, { equipo, camiones }), ...nuevos])];

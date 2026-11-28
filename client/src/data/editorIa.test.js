@@ -198,8 +198,117 @@ describe('resolverPeticion — el camino que menos gasta', () => {
   });
 });
 
+describe('seguimientos en el chat del planning', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('BUG evitado: «mejor a las 11» cambia el borrador y conserva lo acordado antes', async () => {
+    const actual = semana();
+    const borrador = { ...semana(), disponibilidad: [{ persona: 'Eva', dia: 'jueves', tipo: 'no' }], personasElegidas: ['Luis'], limites: { maxPersonasLogistica: 1 } };
+    borrador.schedule.martes.tasks[1].assigned = ['Luis'];
+    const historial = [
+      { rol: 'usuario', texto: 'Pon a Luis en el montaje del martes' },
+      { rol: 'asistente', texto: 'He preparado el cambio del montaje del martes.' },
+    ];
+    const fetchMock = vi.fn().mockResolvedValue(respuesta({ cambios: [{ op: 'horario', t: 'T2', horario: '11:00-14:00' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await resolverPeticion({ peticion: 'Mejor a las 11', historial, borrador, semana: actual, equipo, apiKey: 'k' });
+    expect(r.generatedJson).toMatchObject({
+      disponibilidad: borrador.disponibilidad, personasElegidas: ['Luis'], limites: { maxPersonasLogistica: 1 },
+    });
+    expect(r.generatedJson.schedule.martes.tasks[1]).toMatchObject({ assigned: ['Luis'], timeFrame: '11:00 - 14:00' });
+    expect(actual.schedule.martes.tasks[1].timeFrame).toBe('12:00 - 15:00');
+    const texto = JSON.parse(fetchMock.mock.calls[0][1].body).contents[0].parts[0].text;
+    expect(texto).toContain('Pon a Luis en el montaje del martes');
+    expect(texto).toContain('No disponible: Eva no puede el jueves');
+    expect(texto).toMatch(/Petición: Mejor a las 11/);
+  });
+
+  it('una confirmación por chat conserva la propuesta hasta pulsar Aplicar', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await resolverPeticion({ peticion: 'Sí, hazlo', semana: semana(), borrador: semana(), equipo, apiKey: 'k' });
+    expect(r).toMatchObject({ via: 'local', generatedJson: null, resumen: expect.stringContaining('Aplicar') });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('acota el historial y permite pedir una aclaración en vez de adivinar qué quiere cambiar', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(respuesta({ cambios: [], aclaracion: '¿Qué recogida quieres mover?' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const historial = [{ rol: 'usuario', texto: 'Turno antiguo' }, { rol: 'usuario', texto: '¿Qué recogida se solapa?' }, { rol: 'asistente', texto: 'Hay dos recogidas. Foto: https://ejemplo.test/imagen. Contacto: 600 000 000.' }];
+    const r = await resolverPeticion({ peticion: 'Hazlo', historial, semana: semana(), equipo, apiKey: 'k' });
+    expect(r).toMatchObject({ generatedJson: null, resumen: '¿Qué recogida quieres mover?' });
+    const texto = JSON.parse(fetchMock.mock.calls[0][1].body).contents[0].parts[0].text;
+    expect(texto).toContain('Hay dos recogidas');
+    expect(texto).not.toMatch(/https:\/\/ejemplo|600 000 000/);
+    expect(texto).toContain('no repitas peticiones anteriores');
+  });
+
+  it('una acción fuera del planning recibe solo la petición actual', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(respuesta({ acciones: [{ tipo: 'tarifa', persona: 'Luis', tarifa: 12 }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const historial = [{ rol: 'usuario', texto: 'Comprueba el montaje de prueba' }];
+    const r = await resolverPeticion({ peticion: 'Luis cobra 12 € la hora', historial, semana: semana(), equipo, apiKey: 'k' });
+    expect(r.via).toBe('acciones');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).contents[0].parts[0].text).not.toContain('Comprueba el montaje de prueba');
+  });
+
+  it('enumera las fases registradas en el evento sin gastar Gemini', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await resolverPeticion({ peticion: '¿Qué fases tiene Boda Uno?', semana: semana(), equipo, apiKey: 'k' });
+    expect(r.via).toBe('local');
+    expect(r.resumen).toContain('Descarga + Montaje Estructura');
+    expect(r.resumen).toContain('Recogida');
+    expect(r.resumen).not.toContain('Vajilla');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('revisa horas, solapes y cupos sin gastar Gemini', async () => {
+    const s = semana();
+    s.schedule.martes.tasks[1].timeFrame = '10:00 - 15:00';
+    s.schedule.martes.tasks[1].personas = 3;
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await resolverPeticion({ peticion: 'Revisa los conflictos y la carga de la semana', semana: s, equipo });
+    expect(r.resumen).toContain('Personas con dos tareas a la vez');
+    expect(r.resumen).toContain('2 de 3 personas asignadas');
+    expect(r.resumen).toContain('Horas previstas');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('optimiza las asignaciones según el cupo de las fases del planning', async () => {
+    const s = semana();
+    s.schedule.martes.tasks[1].personas = 1;
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await resolverPeticion({ peticion: 'Optimiza el reparto de la semana', semana: s, equipo, ahora: new Date(2026, 8, 22, 11, 30) });
+    expect(r.via).toBe('local');
+    expect(r.generatedJson.schedule.martes.tasks[0]).toEqual(s.schedule.martes.tasks[0]);
+    expect(r.generatedJson.schedule.martes.tasks[1].assigned).toHaveLength(1);
+    expect(s.schedule.martes.tasks[1].assigned).toHaveLength(2);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('revisarBorradorConGemini — el calendario crea, Gemini mejora, el admin acepta', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('BUG evitado: la revisión automática mantiene intactas las fases generadas del calendario', async () => {
+    const s = semana();
+    s.schedule.martes.tasks[1].fechaServicio = '2026-09-22';
+    s.saturdaySpecial.weddings[0].fechaServicio = '2026-09-26';
+    const fetchMock = vi.fn().mockResolvedValue(respuesta({ cambios: [
+      { op: 'quitar', t: 'T2' },
+      { op: 'horario', t: 'T3', horario: '12:00-14:00' },
+      { op: 'horario', t: 'T4', horario: '11:00-14:00' },
+    ] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await revisarBorradorConGemini({ semana: s, equipo, apiKey: 'k', ahora: new Date(2026, 8, 20) });
+    expect(r.aplicados).toBe(1);
+    expect(r.generatedJson.schedule.martes.tasks[1]).toMatchObject({ timeFrame: '12:00 - 15:00', assigned: ['Ana', 'Luis'] });
+    expect(r.generatedJson.saturdaySpecial.weddings[0]).toMatchObject({ timeFrame: '20:30 - 00:30', assigned: ['Ana'] });
+    expect(r.generatedJson.sundayMonday.tasks[0].timeFrame).toBe('11:00 - 14:00');
+  });
   const borrador = () => ({
     meta: { dateRange: 'Del 20 al 25 de Octubre de 2026', status: 'Borrador', disponibilidad: [{ id: 'r', persona: 'Ana', dia: 'jueves', tipo: 'no' }] },
     schedule: {
@@ -386,19 +495,34 @@ describe('acciones fuera del cuadrante y mover una tarea', () => {
     expect(r.generatedJson.schedule.martes.tasks[1].assigned).toEqual(['Luis']);
   });
 
-  it('«mover» pasa la tarea entera a otro día (hora, gente, lugar) con un id de ese día; la hecha y el sábado no', () => {
+  it('«mover» cambia el día y mantiene el contenido de las tareas pendientes, también las del sábado', () => {
     const { mapa } = semanaEnLineas(semana());
     const { plan, aplicados, ignorados } = aplicarCambios(semana(), [
       { op: 'mover', t: 'T2', dia: 'jue' },
       { op: 'horario', t: 'T2', horario: '10:00-13:00' }, // aunque venga después, se lleva el cambio
       { op: 'mover', t: 'T1', dia: 'mie' }, // hecha
-      { op: 'mover', t: 'T4', dia: 'sab' }, // al sábado no
+      { op: 'mover', t: 'T4', dia: 'sab' },
+      { op: 'mover', t: 'T3', dia: 'dom' },
     ], mapa);
-    expect(aplicados).toBe(2);
-    expect(ignorados).toBe(2);
+    expect(aplicados).toBe(4);
+    expect(ignorados).toBe(1);
     expect(plan.schedule.martes.tasks.map(t => t.id)).toEqual(['m1']);
     expect(plan.schedule.jueves.tasks).toEqual([expect.objectContaining({ text: 'Boda Uno - Descarga + Montaje Estructura', location: 'Finca Norte', assigned: ['Ana', 'Luis'], timeFrame: '10:00 - 13:00' })]);
     expect(plan.schedule.jueves.tasks[0].id).toBeUndefined();
+    expect(plan.saturdaySpecial.weddings).toEqual([expect.objectContaining({ details: 'Limpieza Eventos - Vajilla', assigned: ['Eva'] })]);
+    expect(plan.saturdaySpecial.weddings[0].targetDay).toBeUndefined();
+    expect(plan.sundayMonday.tasks).toEqual([expect.objectContaining({ text: 'Boda Uno - Recogida', targetDay: 'Domingo', timeFrame: '20:30 - 00:30' })]);
+  });
+
+  it('BUG evitado: mover un montaje del sábado no pierde la recogida hecha en el mismo sitio', async () => {
+    const s = semana();
+    s.saturdaySpecial.weddings.unshift({ ...s.saturdaySpecial.weddings[0], details: 'Boda Uno — Montaje', timeFrame: '12:00 - 15:00' });
+    s.saturdaySpecial.weddings[1].completed = true;
+    const fetchMock = vi.fn().mockResolvedValue(respuesta({ cambios: [{ op: 'mover', t: 'T3', dia: 'dom' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await editarConGemini({ peticion: 'Pasa el montaje del sábado al domingo', semana: s, equipo, apiKey: 'k' });
+    expect(r.generatedJson.saturdaySpecial.weddings).toEqual([s.saturdaySpecial.weddings[1]]);
+    expect(r.generatedJson.sundayMonday.tasks[1]).toMatchObject({ text: 'Boda Uno - Montaje', assigned: ['Ana'], targetDay: 'Domingo' });
   });
 });
 

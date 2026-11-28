@@ -1,20 +1,19 @@
-import React from 'react';
 import { UserPlus } from 'lucide-react';
 import Chip from '../ui/Chip';
 import { asignarEnPropuesta, coincideConTarea, tareasNuevas } from '../../data/comprobarTareas';
+import { tareasActivas } from '../../data/checklistSemana';
+import { getTaskListForDay } from '../../data/taskPlanning';
 import { personasPorTipo, tipoDeTarea } from '../../data/aprendizajeFichajes';
 import { NOMBRE_DIA } from '../../data/disponibilidad';
 import { mismoNombre } from '../../data/nombresTrabajadores';
 
-const MAX_TAREAS = 6;
-
-// «¿Quién va?» para cada tarea NUEVA de la propuesta, antes de aplicarla: el admin elige
-// (o deja lo que puso Gemini). Primero, quien la suele hacer: las mismas tareas en otras
-// semanas (`sugerencias`, de resolverPeticion) o, si no, las horas de ese tipo según los
-// fichajes (`aprendizaje`). Cambiar a alguien solo toca esa tarea (asignarEnPropuesta).
-export default function AsignarNuevas({ original, propuesta, equipo = [], sugerencias = [], aprendizaje = null, onCambiar }) {
-  const nuevas = tareasNuevas(original, propuesta);
-  if (!nuevas.length) return null;
+// Cambia la asignación sobre la propuesta usando la posición real en el día.
+export default function AsignarNuevas({ original, propuesta, equipo = [], sugerencias = [], aprendizaje = null, onCambiar, todas = false, bloqueado = false }) {
+  const nuevas = todas ? [] : tareasNuevas(original, propuesta);
+  const editables = tareasActivas(propuesta)
+    .filter(({ tarea, dia }) => !tarea.completed && (todas || nuevas.some(n => n.dia === dia && n.clave === (tarea.id || tarea.details))))
+    .map(item => ({ ...item, texto: item.tarea.details || item.texto }));
+  if (!editables.length) return null;
   const porTipo = personasPorTipo(aprendizaje?.porPersona);
 
   const sugeridos = (tarea) => {
@@ -24,36 +23,38 @@ export default function AsignarNuevas({ original, propuesta, equipo = [], sugere
   };
 
   return (
-    <div className="space-y-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-3">
-      <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
-        <UserPlus className="h-4 w-4" aria-hidden="true" /> ¿Quién va? Elige antes de aplicar
-      </p>
-      {nuevas.slice(0, MAX_TAREAS).map(tarea => {
-        const lista = sugeridos(tarea);
+    <details open={!todas || undefined} className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 px-3">
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-emerald-300">
+        <UserPlus className="mx-1 inline h-4 w-4 align-text-bottom" aria-hidden="true" /> ¿Quién va? Elige antes de aplicar
+      </summary>
+      <fieldset disabled={bloqueado} className="space-y-3 pb-3">
+      {editables.map(({ dia, texto, tarea }) => {
+        const lista = sugeridos({ texto });
+        const personas = tarea.assigned || [];
+        const grupo = getTaskListForDay(propuesta, dia);
         const nota = (nombre) => lista.find(p => mismoNombre(p.nombre, nombre))?.nota;
         // Primero quien la suele hacer; luego el resto del equipo.
         const orden = [...equipo].sort((a, b) => (nota(b.name) ? 1 : 0) - (nota(a.name) ? 1 : 0));
-        const elegido = (nombre) => tarea.personas.some(p => mismoNombre(p, nombre));
-        const alternar = (nombre) => onCambiar(asignarEnPropuesta(propuesta, tarea.clave, elegido(nombre) ? tarea.personas.filter(p => !mismoNombre(p, nombre)) : [...tarea.personas, nombre]));
+        const elegido = (nombre) => personas.some(p => mismoNombre(p, nombre));
+        const alternar = (nombre) => onCambiar(asignarEnPropuesta(propuesta, { dia, tarea },
+          elegido(nombre) ? personas.filter(p => !mismoNombre(p, nombre)) : [...personas, nombre]));
         return (
-          <div key={tarea.clave} className="space-y-1.5">
-            <p className="text-xs text-slate-200"><b>{NOMBRE_DIA[tarea.dia]}</b>: {tarea.texto}</p>
-            <p className="text-[11px] text-slate-400">
-              {lista.length ? `Suele hacerla: ${lista.slice(0, 3).map(p => `${p.nombre} (${p.nota})`).join(', ')}.` : 'Nadie la ha hecho aún: elige tú.'}
-            </p>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Quién va a ${tarea.texto}`}>
+          <div key={`${dia}|${grupo.indexOf(tarea)}`} className="space-y-1.5 border-t border-slate-700/70 pt-3">
+            <p className="text-sm text-slate-200"><b>{NOMBRE_DIA[dia]}</b> · {texto}</p>
+            <p className="text-xs text-slate-400">{tarea.timeFrame}{tarea.personas > 0 ? ` · ${personas.length} de ${tarea.personas} personas` : ''}</p>
+            {!!lista.length && <p className="text-xs text-slate-400">Suele hacerla: {lista.slice(0, 3).map(p => `${p.nombre} (${p.nota})`).join(', ')}.</p>}
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Quién va a ${texto}`}>
               {orden.map(w => (
-                <Chip key={w.name} seleccionado={elegido(w.name)} variante="amber" onClick={() => alternar(w.name)} className="!py-1">
+                <Chip key={w.name} seleccionado={elegido(w.name)} variante="amber" onClick={() => alternar(w.name)} className="min-h-11">
                   {w.name}{nota(w.name) && <span className="font-normal opacity-70">· {nota(w.name)}</span>}
                 </Chip>
               ))}
             </div>
-            {!tarea.personas.length && <p className="text-[11px] text-amber-300">Sin nadie asignado todavía.</p>}
+            {!personas.length && <p className="text-xs text-amber-300">Sin nadie asignado todavía.</p>}
           </div>
         );
       })}
-      {nuevas.length > MAX_TAREAS && <p className="text-[11px] text-slate-500">…y {nuevas.length - MAX_TAREAS} {nuevas.length - MAX_TAREAS === 1 ? 'tarea nueva' : 'tareas nuevas'} más (cámbialas después en el Cuadrante).</p>}
-      <p className="text-[11px] text-slate-500">Si cambias a alguien, lo propondré como regla en Memoria IA para la próxima vez (solo cuenta si la apruebas).</p>
-    </div>
+      </fieldset>
+    </details>
   );
 }

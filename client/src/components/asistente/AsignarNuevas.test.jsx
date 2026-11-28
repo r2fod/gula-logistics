@@ -32,4 +32,15 @@ describe('AsignarNuevas', () => {
     const { container } = render(<AsignarNuevas original={semana([vieja])} propuesta={semana([vieja])} equipo={equipo} onCambiar={vi.fn()} />);
     expect(container.textContent).toBe('');
   });
+
+  it('en una propuesta semanal permite cambiar una tarea existente sin tocar la que comparte su ID otro día', () => {
+    const onCambiar = vi.fn();
+    const propuesta = semana([vieja]);
+    propuesta.schedule.jueves.tasks = [{ ...vieja, text: 'Otra carga', completed: true }];
+    render(<AsignarNuevas original={propuesta} propuesta={propuesta} equipo={equipo} onCambiar={onCambiar} todas />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ana' }));
+    const editada = onCambiar.mock.calls[0][0];
+    expect(editada.schedule.miercoles.tasks[0].assigned).toEqual(['Luis', 'Ana']);
+    expect(editada.schedule.jueves.tasks[0]).toBe(propuesta.schedule.jueves.tasks[0]);
+  });
 });

@@ -101,13 +101,18 @@ export function esquemaPlan(nombres = []) {
 
 // Empareja cada tarea que devuelve Gemini con la que había (primero por id y, si no,
 // por `clave`), sin usar dos veces la misma. `restantes()`: las que nadie reclamó.
-function emparejador(previas, clave) {
+function emparejador(previas, clave, alterna) {
   const libres = [...previas];
   const buscar = (t) => {
     let i = t.id ? libres.findIndex(p => p.id === t.id) : -1;
     if (i === -1) {
       const k = clave(t);
       i = k ? libres.findIndex(p => clave(p) === k) : -1;
+    }
+    if (i === -1 && alterna) {
+      const k = alterna(t);
+      const candidatas = k ? libres.filter(p => alterna(p) === k) : [];
+      if (candidatas.length === 1) i = libres.indexOf(candidatas[0]);
     }
     return i === -1 ? null : libres.splice(i, 1)[0];
   };
@@ -155,9 +160,10 @@ export function completarPlanGenerado(generado, { original = null, equipo = [], 
   const nombreExacto = (n) => { const s = String(n || '').trim(); return elMasParecido(equipo, w => parecidoNombre(w.name, s))?.name || s; };
   const porTexto = (t) => normalizarEtiquetaTarea(t?.text || '');
   const porLugar = (b) => normalizarEtiquetaTarea(b?.location || '');
+  const faseDelSabado = (b) => b.details ? `${porLugar(b)}|${normalizarEtiquetaTarea(b.details)}` : '';
 
-  const completarLista = (nuevas, previas, clave, prefijo = null, ajustar = (t) => t) => {
-    const emparejar = emparejador(previas.filter(esTareaActiva), clave);
+  const completarLista = (nuevas, previas, clave, prefijo = null, ajustar = (t) => t, alterna = null) => {
+    const emparejar = emparejador(previas.filter(esTareaActiva), clave, alterna);
     const entradas = lista(nuevas).map(t => {
       const previa = emparejar(t);
       if (previa?.completed) return { tarea: previa, previa };
@@ -184,7 +190,7 @@ export function completarPlanGenerado(generado, { original = null, equipo = [], 
     saturdaySpecial: {
       ...(original?.saturdaySpecial || {}),
       title: original?.saturdaySpecial?.title || TITULO_SABADO,
-      weddings: completarLista(plan.saturdaySpecial?.weddings, lista(original?.saturdaySpecial?.weddings), porLugar),
+      weddings: completarLista(plan.saturdaySpecial?.weddings, lista(original?.saturdaySpecial?.weddings), faseDelSabado, null, undefined, porLugar),
     },
     sundayMonday: {
       ...(original?.sundayMonday || {}),

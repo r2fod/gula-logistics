@@ -7,6 +7,7 @@ import { getTaskListForDay, buildTaskListPatch, isTaskEffectivelyDone, ensureYea
 import { useDialog } from '../contexts/DialogContext';
 import { useAhora } from './useAhora';
 import { flotaSinRecados } from '../data/flota';
+import { semanaConPropuesta } from '../data/propuestaPlanning';
 
 const BASE_WEEK_3 = {
   id: "week_3",
@@ -82,8 +83,8 @@ export function useWeeks({ persona = null, congelar = false } = {}) {
     return res;
   };
 
-  const updateWeeks = async (newWeeks) => {
-    setAllWeeks(newWeeks);
+  const updateWeeks = async (newWeeks, { optimista = true } = {}) => {
+    if (optimista) setAllWeeks(newWeeks);
     // Solo se envían las semanas que han cambiado. Antes iban TODAS en cada guardado:
     // el servidor las reescribía todas (y subía su `updatedAt`, provocando conflictos
     // falsos en otras semanas) y, con unas 10 semanas, la petición pasaba del límite
@@ -100,14 +101,15 @@ export function useWeeks({ persona = null, congelar = false } = {}) {
       // servidor no tenga en su caché) y se avisa para repetir el cambio
       // a mano sobre esa base si todavía hace falta.
       if (result.data) {
-        setAllWeeks({ ...newWeeks, ...result.data });
+        if (optimista) setAllWeeks({ ...newWeeks, ...result.data });
+        else integrarGestion(result.data);
       }
       await alert(result.message || '⚠️ Alguien más ha guardado cambios en esta semana mientras la editabas. Se ha recargado la versión más reciente — revisa y repite tu cambio si todavía hace falta.', { type: 'warning' });
       return;
     }
 
     if (!result) {
-      await alert('⚠️ No se pudo guardar en el servidor (posible sesión de administrador caducada). El cambio se ve aquí pero puede desaparecer solo en unos segundos — vuelve a iniciar sesión de Admin y repite el cambio.', { type: 'warning' });
+      if (optimista) await alert('⚠️ No se pudo guardar en el servidor (posible sesión de administrador caducada). El cambio se ve aquí pero puede desaparecer solo en unos segundos — vuelve a iniciar sesión de Admin y repite el cambio.', { type: 'warning' });
       return;
     }
 
@@ -115,7 +117,9 @@ export function useWeeks({ persona = null, congelar = false } = {}) {
     // tras guardar — si no, el siguiente guardado de esta misma sesión
     // compararía contra el `updatedAt` viejo que todavía tendría el estado
     // local y se autoconflictuaría contra su propio guardado anterior.
-    if (result.data) {
+    if (!optimista && result.success) {
+      integrarGestion({ ...cambiadas, ...result.data });
+    } else if (optimista && result.data) {
       setAllWeeks({ ...newWeeks, ...result.data });
     }
     return result;
@@ -226,26 +230,13 @@ export function useWeeks({ persona = null, congelar = false } = {}) {
   const [deshacerIa, setDeshacerIa] = useState(null);
 
   const handleApplyGeminiSchedule = async (aiGeneratedJson) => {
-    // Gemini solo cambia la planificación: el meta (fechas, nombre, estado) se queda
-    // como estaba. Antes se mezclaba el suyo: su "status" de ejemplo ("Operativa
-    // Activa") aceptaba sin querer un borrador, y sus fechas de relleno la dejaban
-    // sin fechas legibles.
     const anterior = activeWeek;
     const weekId = activeWeekId;
-    // Única excepción: la disponibilidad que la app entendió de lo que se escribió
-    // ("Tomás no puede el jueves"), nunca algo que venga de Gemini.
-    const updatedWeek = {
-      ...activeWeek,
-      meta: Array.isArray(aiGeneratedJson.disponibilidad) ? { ...activeWeek.meta, disponibilidad: aiGeneratedJson.disponibilidad } : activeWeek.meta,
-      schedule: aiGeneratedJson.schedule || activeWeek.schedule,
-      saturdaySpecial: aiGeneratedJson.saturdaySpecial || activeWeek.saturdaySpecial,
-      sundayMonday: aiGeneratedJson.sundayMonday || activeWeek.sundayMonday
-    };
-    const resultado = await updateWeeks({ ...allWeeks, [weekId]: updatedWeek });
-    // Solo se ofrece deshacer si de verdad se guardó.
-    if (resultado && !resultado.conflict) {
-      setDeshacerIa({ weekId, nombre: anterior?.name || 'la semana', anterior, updatedAtTras: resultado.data?.[weekId]?.updatedAt ?? null });
-    }
+    const updatedWeek = semanaConPropuesta(activeWeek, aiGeneratedJson);
+    const resultado = await updateWeeks({ ...allWeeks, [weekId]: updatedWeek }, { optimista: false });
+    if (!resultado?.success) return false;
+    setDeshacerIa({ weekId, nombre: anterior?.name || 'la semana', anterior, updatedAtTras: resultado.data?.[weekId]?.updatedAt ?? null });
+    return true;
   };
 
   // ¿Ha cambiado la semana (alguien marcó tareas, se editó…) desde que se aplicó?

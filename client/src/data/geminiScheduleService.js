@@ -261,7 +261,7 @@ export async function pedirJsonAGemini({ apiKey, texto, esquema = null, temperat
   };
 }
 
-export async function generateScheduleWithGemini({ prompt, apiKey, activeWeekData = null, eventNames = null, roster = [], aiMemories = [], aprendizaje = null, disponibles = null, ahora = new Date() }) {
+export async function generateScheduleWithGemini({ prompt, apiKey, activeWeekData = null, eventNames = null, roster = [], aiMemories = [], aprendizaje = null, disponibles = null, ahora = new Date(), contextoConversacion = '' }) {
   const systemPrompt = buildSystemPrompt({ semana: activeWeekData, roster, aiMemories, aprendizaje, disponibles, ahora });
   const nombres = nombresPermitidos({ equipo: roster, disponibles, semana: activeWeekData });
   const eventos = eventNames || (activeWeekData?.events || []).map(e => e?.name).filter(Boolean);
@@ -269,7 +269,8 @@ export async function generateScheduleWithGemini({ prompt, apiKey, activeWeekDat
   try {
     // Con esquema la respuesta es siempre JSON válido y no puede inventarse a nadie;
     // temperatura baja: una planificación se quiere coherente, no creativa.
-    const { json: parsed, uso } = await pedirJsonAGemini({ apiKey, texto: `${systemPrompt}\n\nSolicitud del usuario: ${prompt}`, esquema: esquemaPlan(nombres) });
+    const texto = [systemPrompt, contextoConversacion, `Solicitud del usuario: ${prompt}`].filter(Boolean).join('\n\n');
+    const { json: parsed, uso } = await pedirJsonAGemini({ apiKey, texto, esquema: esquemaPlan(nombres) });
     const invalid = validateGeneratedSchedule(parsed);
     if (invalid) throw new Error(invalid);
 

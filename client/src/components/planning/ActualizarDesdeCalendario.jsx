@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { CalendarSync, Check } from 'lucide-react';
 import Boton from '../ui/Boton';
+import Chip from '../ui/Chip';
 import { fetchCalendarioApuntes } from '../../data/apiService';
-import { anadirAlPlanning, eventosQueFaltan, fechasParaCalendario } from '../../data/actualizarDesdeCalendario';
-import { metaDeReparto, NOMBRE_DIA, repartoDe } from '../../data/disponibilidad';
+import { anadirAlPlanning, eventosQueFaltan, fechasParaCalendario, impedimentoDeAsignacion } from '../../data/actualizarDesdeCalendario';
+import { equipoParaReparto, metaDeReparto, NOMBRE_DIA, repartoDe } from '../../data/disponibilidad';
+import { candidatosDePerfil, clasificarEquipo } from '../../data/equipoRoles';
 import EquipoParaPlanning from './EquipoParaPlanning';
 import { fechaLocal } from '../../data/fechasSemana';
 import { formatWeekdayShortDay } from '../../utils/dateUtils';
@@ -19,6 +21,8 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
   const [mensaje, setMensaje] = useState(null); // { tipo: 'error' | 'ok', texto }
   const [apuntes, setApuntes] = useState(null);
   const [quitadas, setQuitadas] = useState(() => new Set()); // claves de tareas desmarcadas
+  const [asignaciones, setAsignaciones] = useState({});
+  const [avisoEdicion, setAvisoEdicion] = useState(null);
   const [criterios, setCriterios] = useState(null);
   const reparto = criterios || repartoDe(semana);
   const sinSeleccion = reparto.personasElegidas?.length === 0;
@@ -29,6 +33,7 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
   const leer = async () => {
     setMensaje(null);
     setApuntes(null);
+    setAvisoEdicion(null);
     const rango = fechasParaCalendario(semana);
     if (!rango) { setMensaje({ tipo: 'error', texto: 'No se pueden leer las fechas de la semana.' }); return; }
     setLeyendo(true);
@@ -37,6 +42,7 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
       if (r?.configurado === false) { setMensaje({ tipo: 'error', texto: 'El calendario no está configurado en el servidor (faltan las variables CALENDARIO_* en Render).' }); return; }
       if (!r || r.error) { setMensaje({ tipo: 'error', texto: `No se pudo leer el calendario: ${r?.error || 'sin respuesta'}.` }); return; }
       setQuitadas(new Set());
+      setAsignaciones({});
       setApuntes(r.apuntes || []);
     } catch {
       setMensaje({ tipo: 'error', texto: 'No se pudo leer el calendario. Vuelve a intentarlo.' });
@@ -45,18 +51,34 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
     }
   };
 
-  const elegidas = propuesta?.faltan?.flatMap(e => e.tareas).filter(t => !quitadas.has(t.clave)) || [];
+  const asignadosDe = ({ clave, tarea }) => asignaciones[clave] || tarea.assigned || [];
+  const elegidas = (propuesta?.faltan?.flatMap(e => e.tareas) || []).filter(t => !quitadas.has(t.clave))
+    .map(t => ({ ...t, tarea: { ...t.tarea, assigned: asignadosDe(t) } }));
+  const pools = clasificarEquipo(equipoParaReparto(equipo, { meta: metaDeReparto(semana, criterios) }));
+  const avisos = [...new Set([...(propuesta?.avisosCruceSemana || []).map(a => a.mensaje), ...(propuesta?.avisos || [])])];
   const alternar = (clave) => setQuitadas(prev => {
     const s = new Set(prev);
     if (s.has(clave)) s.delete(clave); else s.add(clave);
     return s;
   });
+  const alternarPersona = (t, nombre) => {
+    const lista = asignadosDe(t);
+    const mensaje = lista.includes(nombre) ? '' : impedimentoDeAsignacion({ semana, apuntes, equipo, propuesta: elegidas, fila: t, persona: nombre });
+    setAvisoEdicion(mensaje ? { clave: t.clave, mensaje } : null);
+    if (mensaje) return;
+    setAsignaciones(prev => ({ ...prev, [t.clave]: lista.includes(nombre) ? lista.filter(n => n !== nombre) : [...lista, nombre] }));
+  };
+  const cambiarReparto = (reparto) => {
+    setCriterios(reparto);
+    setAsignaciones({});
+    setAvisoEdicion(null);
+  };
 
   const anadir = () => {
     const eventos = propuesta.faltan.filter(e => e.tareas.some(t => !quitadas.has(t.clave)));
-    const nueva = anadirAlPlanning(semana, elegidas, eventos);
+    const nueva = anadirAlPlanning(semana, elegidas, eventos, propuesta);
     onGuardar({ schedule: nueva.schedule, saturdaySpecial: nueva.saturdaySpecial, sundayMonday: nueva.sundayMonday, events: nueva.events,
-      ...(nueva.meta?.eventosParaAlquiler ? { meta: nueva.meta } : {}),
+      ...(nueva.meta?.eventosParaAlquiler || nueva.meta?.avisos ? { meta: nueva.meta } : {}),
     });
     setApuntes(null);
     setMensaje({ tipo: 'ok', texto: `Añadid${elegidas.length === 1 ? 'a 1 tarea' : `as ${elegidas.length} tareas`} de ${eventos.map(e => e.nombre).join(', ')}. Revísalas en el cuadrante.` });
@@ -77,7 +99,7 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
         </Boton>
       </div>
 
-      <EquipoParaPlanning equipo={equipo} reparto={reparto} onCambiar={setCriterios} deshabilitado={leyendo} />
+      <EquipoParaPlanning equipo={equipo} reparto={reparto} onCambiar={cambiarReparto} deshabilitado={leyendo} />
       <p className="text-xs text-slate-300">El equipo elegido se aplica a las tareas que añadas ahora.</p>
 
       {mensaje && (
@@ -104,25 +126,50 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
                 </span>
               </div>
               {e.tareas.length === 0 && <p className="text-[11px] text-slate-500">El calendario no da para proponer tareas: añádelas a mano.</p>}
-              <ul className="space-y-1.5">
-                {e.tareas.map(t => (
-                  <li key={t.clave}>
-                    <label className="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <ul className="divide-y divide-slate-800/80">
+                {e.tareas.map(t => {
+                  const titulo = t.tarea.text || t.tarea.details;
+                  const personas = asignadosDe(t);
+                  const candidatos = candidatosDePerfil(pools, t.tarea.perfil);
+                  return (
+                  <li key={t.clave} className="pt-2 pb-1">
+                    <label className="flex min-h-11 items-start gap-2 text-xs text-slate-300 cursor-pointer">
                       <input type="checkbox" checked={!quitadas.has(t.clave)} onChange={() => alternar(t.clave)} className="mt-0.5 accent-sky-500 shrink-0" />
                       <span className="min-w-0 break-words">
-                        <b className="text-slate-200">{NOMBRE_DIA[t.dia]}</b> · {t.tarea.timeFrame} · {t.tarea.text || t.tarea.details}
-                        <span className="text-slate-500"> — {(t.tarea.assigned || []).length ? t.tarea.assigned.join(', ') : 'sin asignar'}</span>
+                        <span className="block font-semibold text-slate-200">{NOMBRE_DIA[t.dia]} <span className="font-normal tabular-nums text-slate-400">· {t.tarea.timeFrame}</span></span>
+                        <span>{titulo}</span>
                       </span>
                     </label>
+                    <div className="ml-5 text-xs text-slate-300">
+                      <p><span className={personas.length < t.tarea.personas ? 'text-amber-300 font-semibold' : 'font-semibold'}>{personas.length}/{t.tarea.personas}</span> · {personas.length ? personas.join(', ') : 'Sin asignar'}</p>
+                      {!quitadas.has(t.clave) && !!candidatos.length && (
+                        <details>
+                          <summary className="min-h-11 cursor-pointer content-center rounded-md text-sky-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">Cambiar asignación</summary>
+                          <div role="group" aria-label={`Equipo de ${titulo}`} className="flex flex-wrap gap-1.5 pb-2">
+                            {candidatos.map(({ name }) => (
+                              <Chip key={name} seleccionado={personas.includes(name)} onClick={() => alternarPersona(t, name)} className="min-h-11 break-all motion-reduce:transition-none">{name}</Chip>
+                            ))}
+                          </div>
+                          {avisoEdicion?.clave === t.clave && <p role="alert" className="pb-2 text-amber-300">{avisoEdicion.mensaje}</p>}
+                        </details>
+                      )}
+                    </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </div>
           ))}
-          {propuesta.avisos.length > 0 && (
+          {avisos.length > 0 && (
             <ul className="text-[11px] text-amber-300/90 space-y-0.5 list-disc pl-4">
-              {propuesta.avisos.slice(0, 6).map(a => <li key={a}>{a}</li>)}
+              {avisos.slice(0, 6).map(a => <li key={a}>{a}</li>)}
             </ul>
+          )}
+          {avisos.length > 6 && (
+            <details className="text-xs text-amber-300/90">
+              <summary className="min-h-11 content-center cursor-pointer">Ver {avisos.length - 6} avisos más</summary>
+              <ul className="list-disc space-y-1 pl-4">{avisos.slice(6).map(a => <li key={a}>{a}</li>)}</ul>
+            </details>
           )}
           <div className="flex flex-col sm:flex-row gap-2">
             <Boton variante="primario" onClick={anadir} disabled={!elegidas.length} className="text-xs">

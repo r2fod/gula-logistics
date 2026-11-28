@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { Sparkles, Check, AlertCircle, RefreshCw, Key, Wand2, BrainCircuit, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Sparkles, Check, AlertCircle, RefreshCw, Key, Send, Wand2, BrainCircuit, X } from 'lucide-react';
 import { extraerMemoriaDelPrompt, GEMINI_API_KEY_STORAGE_KEY } from '../data/geminiScheduleService';
 import { promptCorreccion } from '../data/planificadorIa';
-import { resolverPeticion, editarConGemini, pareceRegla } from '../data/editorIa';
-import { limitesDe, restriccionesDe, restriccionesDelEquipo } from '../data/disponibilidad';
+import { resolverPeticion, editarConGemini, esConfirmacionDeChat, pareceRegla } from '../data/editorIa';
+import { semanaConPropuesta } from '../data/propuestaPlanning';
+import { limitesDe, restriccionesEfectivas } from '../data/disponibilidad';
 
 import { useMemoriaIa } from '../hooks/useMemoriaIa';
 import { diffSemana, avisosDePropuesta } from '../data/diffSemana';
@@ -17,14 +18,20 @@ import EstadoClaveIa from './asistente/EstadoClaveIa';
 import { useClaveIaServidor } from '../hooks/useClaveIaServidor';
 import Modal from './ui/Modal';
 import CabeceraModal from './ui/CabeceraModal';
-import { Campo, Input, AreaTexto } from './ui/Campo';
+import BotonCerrar from './ui/BotonCerrar';
+import { Input, AreaTexto } from './ui/Campo';
 
 // `aprendizaje` (App, aprenderDeFichajes): lo que se sabe de los fichajes reales,
 // que Gemini recibe junto con las reglas activas de la memoria. `semanas`: todas, para
 // saber quién hizo cada tarea otras semanas (al proponer quién va a una nueva).
 // `accionesApp` (App, solo admin): lo que hace falta para aplicar lo que propone fuera del
 // cuadrante — { fichajes, guardarFichas, cambiarTarifaFichajes, usarSaldos } (accionesIa.js).
-export default function GeminiAssistantModal({ isOpen, onClose, onApplyGeneratedSchedule, activeWeekData, workersList = [], aprendizaje = null, semanas = {}, accionesApp = null }) {
+export default function GeminiAssistantModal({ isOpen, activeWeekData, ...props }) {
+  if (!isOpen) return null;
+  return <Conversacion key={activeWeekData?.id} activeWeekData={activeWeekData} {...props} />;
+}
+
+function Conversacion({ onClose, onApplyGeneratedSchedule, activeWeekData, workersList = [], aprendizaje = null, semanas = {}, accionesApp = null }) {
   const [prompt, setPrompt] = useState('');
   // Sin almacenamiento (modo privado, bloqueado) no revienta: sin clave, usa la del servidor.
   const [apiKey, setApiKey] = useState(() => { try { return localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY) || ''; } catch { return ''; } });
@@ -38,13 +45,30 @@ export default function GeminiAssistantModal({ isOpen, onClose, onApplyGenerated
   const [resultado, setResultado] = useState(null);
   const [peticiones, setPeticiones] = useState(0); // cada respuesta, sus propias tarjetas
   
-  const memoria = useMemoriaIa(isOpen);
-  const claveEnServidor = useClaveIaServidor(isOpen);
+  const memoria = useMemoriaIa(true);
+  const claveEnServidor = useClaveIaServidor(true);
   // Regla que el asistente ha sacado de lo que se le pidió: se guarda como
   // propuesta y aquí se pregunta si recordarla (no la usa hasta aprobarla).
   const [propuesta, setPropuesta] = useState(null);
+  const [mensajes, setMensajes] = useState([]);
+  const [base, setBase] = useState(null);
+  const [resultadoPlan, setResultadoPlan] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const [aplicandoAcciones, setAplicandoAcciones] = useState(false);
+  const desplazamiento = useRef(null);
+  const ultimo = useRef(null);
+  const semanaObsoleta = !!base && (base.updatedAt || activeWeekData?.updatedAt
+    ? base.updatedAt !== activeWeekData?.updatedAt
+    : base !== activeWeekData);
+  const borrador = semanaObsoleta ? null : generatedJson;
+  const semanaPropuesta = semanaConPropuesta(activeWeekData, borrador);
+  const ocupado = loading || guardando || aplicandoAcciones;
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (ultimo.current && desplazamiento.current) desplazamiento.current.scrollTop = ultimo.current.offsetTop;
+  }, [mensajes]);
+
+  const agregarMensaje = (rol, texto, contexto = true) => setMensajes(anterior => [...anterior, { rol, texto, contexto }]);
 
   const handleSaveApiKey = (e) => {
     e.preventDefault();
@@ -54,47 +78,73 @@ export default function GeminiAssistantModal({ isOpen, onClose, onApplyGenerated
 
   const alguien = workersList[0]?.name || 'Ana';
   const samplePrompts = [
+    'Optimiza el reparto de la semana',
+    'Revisa los conflictos y la carga de la semana',
     `${alguien} no puede el jueves`,
-    'Reorganiza las cargas de mañana para que cada conductor lleve el camión con el que ya ha ido esta semana.',
-    'A partir de ahora, recuerda que las bodas de más de 200 pax llevan un apoyo más en la carga.',
-    'Ajusta los horarios de la semana a lo que duran de verdad las tareas según los fichajes.'
+    '¿Quién hace el próximo montaje?',
   ];
 
   const handleGenerate = async (e) => {
-    if (e) e.preventDefault();
-    if (!prompt.trim()) return;
+    e?.preventDefault();
+    const peticion = prompt.trim();
+    if (!peticion || ocupado) return;
+
+    if (resultado?.acciones?.length && esConfirmacionDeChat(peticion)) {
+      setPrompt('');
+      agregarMensaje('usuario', peticion, false);
+      agregarMensaje('asistente', 'Revisa la tarjeta de cambios y pulsa «Aplicar» para confirmar.', false);
+      return;
+    }
 
     setLoading(true);
+    setPrompt('');
     setErrorMsg('');
-    setGeneratedJson(null);
     setPropuesta(null);
     setResultado(null);
     setPeticiones(n => n + 1);
+    if (semanaObsoleta) {
+      setGeneratedJson(null);
+      setBase(null);
+      setMensajes(anterior => anterior.map(m => ({ ...m, contexto: false })));
+    }
+    agregarMensaje('usuario', peticion, false);
 
-    // Cada petición por el camino que menos gasta (editorIa.js): disponibilidad sin
-    // Gemini, cambios concretos en modo compacto, la semana entera solo si hace falta.
-    // La regla para la memoria solo se busca si la frase suena a regla, DESPUÉS y solo si la
-    // petición salió bien: a la vez eran dos llamadas por minuto y la clave gratuita se
-    // quedaba sin cupo (429) en la que importaba.
-    // Pase lo que pase, deja de «pensar»: antes un fallo fuera de Gemini la dejaba así.
+    const historial = semanaObsoleta ? [] : mensajes.filter(m => m.contexto).map(({ rol, texto }) => ({ rol, texto }));
     try {
-      const r = await resolverPeticion({ peticion: prompt, apiKey, semana: activeWeekData, equipo: workersList, memorias: memoria.activas, aprendizaje, semanas, fichajes: accionesApp?.fichajes || [] });
-      // «Eva nunca puede los lunes» va a su ficha (disponibilidad fija), no a una regla escrita.
-      // Ni lo que es de la app (tarifas, Saldos, festivos): no es una regla del planning.
-      const buscarRegla = !r.errorMsg && pareceRegla(prompt) && !accionesDeDisponibilidadFija(prompt, workersList) && !pideAccionDeApp(prompt);
-      const recuerdo = buscarRegla ? await extraerMemoriaDelPrompt({ prompt, apiKey }) : null;
-      setGeneratedJson(r.generatedJson);
-      setDeGemini(r.generatedJson);
+      const r = await resolverPeticion({ peticion, apiKey, semana: activeWeekData, borrador, historial, equipo: workersList, memorias: memoria.activas, aprendizaje, semanas, fichajes: accionesApp?.fichajes || [] });
+      if (r.generatedJson && !r.errorMsg) {
+        setGeneratedJson(r.generatedJson);
+        setDeGemini(r.generatedJson);
+        setBase(base && borrador ? base : activeWeekData);
+        setResultadoPlan(r);
+      }
       setResultado(r);
-      if (r.errorMsg) setErrorMsg(r.errorMsg);
+      if (r.errorMsg) {
+        agregarMensaje('asistente', r.errorMsg, false);
+        return;
+      }
 
-      if (recuerdo) {
-        const regla = await memoria.proponer(recuerdo);
-        if (regla?.estado === 'propuesta') setPropuesta(regla);
+      const esAccion = !!r.acciones?.length || !!accionesDeDisponibilidadFija(peticion, workersList) || pideAccionDeApp(peticion);
+      const respuesta = r.resumen || (r.acciones?.length
+        ? 'Estas son las acciones que puedo aplicar en la app.'
+        : r.generatedJson ? 'He preparado una propuesta para revisar.' : 'No encontré cambios que proponer.');
+      setMensajes(anterior => [
+        ...anterior.slice(0, -1),
+        { rol: 'usuario', texto: peticion, contexto: !esAccion },
+        { rol: 'asistente', texto: respuesta, contexto: !esAccion },
+      ]);
+
+      // La propuesta de memoria se pide después de tener la respuesta del chat.
+      if (pareceRegla(peticion) && !esAccion) {
+        const recuerdo = await extraerMemoriaDelPrompt({ prompt: peticion, apiKey });
+        if (recuerdo) {
+          const regla = await memoria.proponer(recuerdo);
+          if (regla?.estado === 'propuesta') setPropuesta(regla);
+        }
       }
     } catch (err) {
       console.error(err);
-      setErrorMsg(`Algo ha fallado al preparar la petición (${err.message}). No se ha tocado nada; prueba a escribirla de otra forma.`);
+      agregarMensaje('asistente', 'No se pudo completar la petición. Puedes volver a intentarlo.', false);
     } finally {
       setLoading(false);
     }
@@ -103,75 +153,101 @@ export default function GeminiAssistantModal({ isOpen, onClose, onApplyGenerated
   // Lo que avisosDeSemana encontró en la propuesta se le devuelve a Gemini para que lo
   // arregle sobre ella misma (no sobre la semana de antes), sin tocar el resto.
   const corregirAvisos = async (avisos) => {
+    if (!borrador || ocupado) return;
     setLoading(true);
     setErrorMsg('');
-    const disponibilidad = generatedJson.disponibilidad;
     try {
       const r = await editarConGemini({
-        peticion: promptCorreccion(avisos), apiKey, semana: { ...activeWeekData, ...generatedJson }, equipo: workersList,
-        restricciones: [...restriccionesDelEquipo(workersList), ...(disponibilidad || restriccionesDe(activeWeekData))], limites: limitesDe(activeWeekData), memorias: memoria.activas,
+        peticion: promptCorreccion(avisos), apiKey, semana: semanaPropuesta, equipo: workersList,
+        restricciones: restriccionesEfectivas(semanaPropuesta, workersList), limites: limitesDe(semanaPropuesta), memorias: memoria.activas,
       });
       if (r.generatedJson) {
-        setGeneratedJson(disponibilidad ? { ...r.generatedJson, disponibilidad } : r.generatedJson);
+        setGeneratedJson({ ...borrador, ...r.generatedJson });
         setDeGemini(r.generatedJson);
-        setResultado({ ...r, via: 'cambios' });
+        setResultadoPlan({ ...r, via: 'cambios' });
       }
       if (r.errorMsg) setErrorMsg(r.errorMsg);
       else if (!r.generatedJson) setErrorMsg('Gemini no ha encontrado cómo corregirlo: revísalo a mano en el editor antes de aplicar.');
+    } catch (err) {
+      console.error(err);
+      setErrorMsg('No se pudieron corregir los avisos. Puedes ajustar el reparto desde la propuesta.');
     } finally {
       setLoading(false);
     }
   };
 
-  const avisos = generatedJson ? avisosDePropuesta({
-    actual: activeWeekData, propuesta: generatedJson, equipo: workersList, camiones: (activeWeekData?.trucks || []).map(t => t?.name),
-    restricciones: generatedJson.disponibilidad || null, extra: resultado?.avisosExtra || [],
+  const avisos = borrador ? avisosDePropuesta({
+    actual: activeWeekData, propuesta: semanaPropuesta, equipo: workersList, camiones: (activeWeekData?.trucks || []).map(t => t?.name),
+    restricciones: borrador.disponibilidad || null, extra: resultadoPlan?.avisosExtra || [],
   }) : [];
 
-  const handleApply = () => {
-    if (generatedJson) {
-      // Auto-aprendizaje: lo que el admin corrigió en «¿Quién va?» se propone como regla
-      // (queda pendiente en Memoria IA y solo cuenta si la aprueba).
-      preferenciasDeCorrecciones(activeWeekData, deGemini, generatedJson).slice(0, 3).forEach(texto => { memoria.proponer(texto); });
-      onApplyGeneratedSchedule(generatedJson);
-      onClose();
+  const limpiarContexto = () => {
+    setGeneratedJson(null);
+    setBase(null);
+    setMensajes(anterior => anterior.map(m => ({ ...m, contexto: false })));
+  };
+
+  const handleApply = async () => {
+    if (!borrador || ocupado) return;
+    setGuardando(true);
+    setErrorMsg('');
+    try {
+      if (await onApplyGeneratedSchedule(borrador) === false) {
+        setErrorMsg('El planning no se ha guardado. Revisa la versión actual antes de intentarlo de nuevo.');
+        return;
+      }
+      preferenciasDeCorrecciones(activeWeekData, deGemini, borrador).slice(0, 3).forEach(texto => { memoria.proponer(texto); });
+      limpiarContexto();
+      agregarMensaje('asistente', 'Planning guardado.', false);
+    } catch (err) {
+      console.error(err);
+      setErrorMsg('El planning no se ha guardado. Vuelve a intentarlo.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const aplicarEnApp = async (lista) => {
+    setAplicandoAcciones(true);
+    try {
+      const cambios = await aplicarAcciones(lista, { equipo: workersList, ...accionesApp });
+      const hechos = cambios.filter(cambio => cambio.ok).length;
+      agregarMensaje('asistente', `Cambios aplicados: ${hechos} de ${lista.length}.`, false);
+      return cambios;
+    } finally {
+      setAplicandoAcciones(false);
     }
   };
 
   return (
-    <Modal onCerrar={onClose} ancho="2xl">
-      <CabeceraModal
-        icono={Wand2}
-        degradado="amber-indigo"
-        titulo="Asistente Gemini AI"
-        subtitulo="Consulta, modifica o crea reglas de planificación conversando"
-        insignia={
-          <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-gradient-to-r from-amber-500 to-indigo-500 text-slate-950">
-            POWERED BY GEMINI
-          </span>
-        }
-        acciones={
-          <button
-            onClick={() => setShowApiKeyInput(!showApiKeyInput)}
-            className={`mr-10 p-2 rounded-xl transition-colors ${showApiKeyInput ? 'bg-amber-500/20 text-amber-400' : 'bg-slate-800 text-slate-400 hover:text-white'}`}
-            title="Configurar Gemini API Key"
-          >
-            <Key className="w-4 h-4" />
-          </button>
-        }
-        className="mb-6"
-      />
+    <Modal onCerrar={onClose} botonCerrar={false} ancho="3xl" disposicion="columna" className="h-[min(48rem,94dvh)]">
+      <div className="shrink-0 border-b border-slate-800 px-3 py-3 sm:px-6">
+        <CabeceraModal icono={Wand2} titulo="Asistente de logística"
+          subtitulo={activeWeekData?.meta?.week || activeWeekData?.name || 'Semana abierta'}
+          acciones={
+            <div className="flex shrink-0 items-center">
+              <button type="button" onClick={() => setShowApiKeyInput(x => !x)}
+                aria-label="Configurar Gemini" aria-expanded={showApiKeyInput}
+                className="grid h-11 w-11 place-items-center rounded-xl text-slate-300 transition-colors hover:bg-slate-800">
+                <Key className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <BotonCerrar onClick={onClose} className="grid h-11 w-11 place-items-center" />
+            </div>
+          }
+        />
+      </div>
 
-      <EstadoClaveIa enNavegador={!!apiKey.trim()} enServidor={claveEnServidor} className="-mt-3 mb-4" />
+      <div ref={desplazamiento} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5 pt-4 sm:px-6">
+      <EstadoClaveIa enNavegador={!!apiKey.trim()} enServidor={claveEnServidor} className="mb-3" />
 
-      {/* API Key Input Form */}
       {showApiKeyInput && (
         <form onSubmit={handleSaveApiKey} className="mb-6 p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
-          <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider">
+          <label htmlFor="clave-del-chat" className="block text-xs font-semibold text-slate-300">
             Clave de Gemini de este navegador (opcional si el servidor ya tiene la suya)
           </label>
           <div className="flex gap-2">
             <Input
+              id="clave-del-chat"
               type="password"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
@@ -190,56 +266,35 @@ export default function GeminiAssistantModal({ isOpen, onClose, onApplyGenerated
         </form>
       )}
 
-      {/* Prompt Input Form */}
-      <form onSubmit={handleGenerate} className="space-y-4">
-        <Campo etiqueta="¿En qué te puedo ayudar?">
-          <AreaTexto
-            rows={3}
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Escribe tu solicitud (ej.: reorganiza las cargas de mañana, o añade un camión más el jueves)..."
-            tamano="xl"
-            redondeo="2xl"
-            acento="amber-suave"
-            className="w-full transition-all"
-          />
-        </Campo>
-
-        {/* Quick Sample Prompts */}
-        <div className="space-y-2">
-          <span className="text-[11px] font-medium text-slate-400">Sugerencias rápidas:</span>
-          <div className="flex flex-wrap gap-2">
-            {samplePrompts.map((sp, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => setPrompt(sp)}
-                className="text-left text-xs bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 p-2.5 rounded-xl transition-colors"
-              >
-                <Sparkles className="w-3.5 h-3.5 inline-block align-[-2px] mr-1" aria-hidden="true" />{sp}
+      {!mensajes.length && (
+        <div className="space-y-4 py-4 sm:py-8">
+          <p className="max-w-md text-lg font-semibold font-outfit text-slate-100">¿Qué quieres revisar del planning?</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {samplePrompts.map(sp => (
+              <button key={sp} type="button" onClick={() => setPrompt(sp)}
+                className="min-h-11 rounded-xl border border-slate-800 bg-slate-950 p-3 text-left text-sm text-slate-200 transition-colors hover:border-amber-500/40">
+                {sp}
               </button>
             ))}
           </div>
         </div>
+      )}
 
-        <button
-          type="submit"
-          disabled={loading || !prompt.trim()}
-          className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-indigo-500 hover:opacity-95 text-slate-950 text-xs font-bold shadow-lg shadow-amber-500/20 transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
-        >
-          {loading ? (
-            <>
-              <RefreshCw className="w-4 h-4 animate-spin" />
-              <span>Pensando...</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-4 h-4" />
-              <span>Enviar a Gemini</span>
-            </>
-          )}
-        </button>
-      </form>
+      <ol role="log" aria-label="Conversación" aria-relevant="additions" className="space-y-3">
+        {mensajes.map(({ rol, texto }, i) => (
+          <li key={i} ref={i === mensajes.length - 1 ? ultimo : null}
+            className={`w-fit max-w-[94%] rounded-2xl px-3.5 py-2.5 text-sm animate-aparecer motion-reduce:animate-none ${rol === 'usuario'
+              ? 'ml-auto bg-amber-500/15 text-amber-100' : 'border border-slate-700/80 bg-slate-950 text-slate-200'}`}>
+            <span className="mb-1 block text-[11px] font-semibold text-slate-400">{rol === 'usuario' ? 'Tú' : 'Asistente'}</span>
+            <p className="whitespace-pre-line [overflow-wrap:anywhere]">{texto}</p>
+          </li>
+        ))}
+      </ol>
+      {loading && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-slate-300"><RefreshCw className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Revisando…</p>}
+      {resultado?.via === 'local' && resultado.resumen && !resultado.generatedJson && (
+        <p className="mt-2 text-[11px] text-slate-400">0 tokens: contestado sin Gemini.</p>
+      )}
+      {semanaObsoleta && !guardando && <p role="status" className="mt-3 text-sm text-amber-300">La semana cambió desde que se preparó la propuesta. Envía otro mensaje para revisarla con los últimos datos.</p>}
 
       {/* Error Message */}
       {errorMsg && (
@@ -249,20 +304,13 @@ export default function GeminiAssistantModal({ isOpen, onClose, onApplyGenerated
         </div>
       )}
 
-      {/* Lo que la app ha mirado o contesta por su cuenta (qué tareas ya están, «¿qué puedes hacer?»…) */}
-      {resultado?.resumen && (resultado.via === 'local' ? !generatedJson : true) && (
-        <div role="status" className="mt-4 rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs text-slate-300">
-          <p className="whitespace-pre-line leading-relaxed">{resultado.resumen}</p>
-          {resultado.via === 'local' && <p className="mt-2 text-[11px] text-slate-500">0 tokens: contestado sin Gemini.</p>}
-        </div>
-      )}
-
       {/* Lo que propone cambiar fuera del cuadrante (tarifa, Saldos, festivos, disponibilidad fija) */}
       {resultado?.acciones?.length > 0 && (
         <AccionesPropuestas
           key={peticiones}
           acciones={resultado.acciones}
-          onAplicar={accionesApp ? (lista) => aplicarAcciones(lista, { equipo: workersList, ...accionesApp }) : null}
+          bloqueada={ocupado}
+          onAplicar={accionesApp ? aplicarEnApp : null}
         />
       )}
 
@@ -286,28 +334,33 @@ export default function GeminiAssistantModal({ isOpen, onClose, onApplyGenerated
       )}
 
       {/* Generated Schedule Preview */}
-      {generatedJson && (
+      {borrador && (
         <div className="mt-6 space-y-4 border-t border-slate-800 pt-6 animate-fadeIn">
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-bold text-amber-400 flex items-center space-x-1.5">
               <Check className="w-4 h-4" />
-              <span>Planificación Generada por Gemini AI</span>
+              <span>Propuesta de planning</span>
             </h4>
             <span className="text-[11px] text-slate-400">{activeWeekData?.meta?.week}</span>
           </div>
 
           {/* Qué cambia y qué revisar antes de aplicar (antes solo se veían las bodas del sábado) */}
-          <GastoGemini resultado={resultado} />
+          <GastoGemini resultado={resultadoPlan} mostrarResumen={false} />
 
-          <CambiosPropuestos diff={diffSemana(activeWeekData, generatedJson)} avisos={avisos} />
+          <CambiosPropuestos diff={diffSemana(activeWeekData, semanaPropuesta)} avisos={avisos} />
 
-          <AsignarNuevas original={activeWeekData} propuesta={generatedJson} equipo={workersList} sugerencias={resultado?.sugerencias || []} aprendizaje={aprendizaje} onCambiar={setGeneratedJson} />
+          <AsignarNuevas todas bloqueado={ocupado} propuesta={semanaPropuesta} equipo={workersList}
+            sugerencias={resultadoPlan?.sugerencias || []} aprendizaje={aprendizaje} onCambiar={editada => {
+              const { schedule, saturdaySpecial, sundayMonday } = editada;
+              setGeneratedJson({ ...borrador, schedule, saturdaySpecial, sundayMonday });
+              setResultadoPlan(previo => ({ ...previo, avisosExtra: [] }));
+            }} />
 
           {avisos.length > 0 && (
             <button
               type="button"
               onClick={() => corregirAvisos(avisos)}
-              disabled={loading}
+              disabled={ocupado}
               className="w-full py-2.5 px-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs font-bold hover:bg-amber-500/20 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {loading ? <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Wand2 className="w-4 h-4" aria-hidden="true" />}
@@ -316,14 +369,42 @@ export default function GeminiAssistantModal({ isOpen, onClose, onApplyGenerated
           )}
 
           <button
+            type="button"
             onClick={handleApply}
-            className="w-full py-3.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center space-x-2"
+            disabled={ocupado}
+            className="w-full py-3.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
           >
             <Sparkles className="w-4 h-4" />
-            <span>Aplicar esta Planificación a la App</span>
+            <span>{guardando ? 'Guardando…' : 'Aplicar esta Planificación a la App'}</span>
+          </button>
+          <button type="button" disabled={ocupado} onClick={limpiarContexto}
+            className="min-h-11 w-full rounded-xl border border-slate-700 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50">
+            Descartar propuesta
           </button>
         </div>
       )}
+      </div>
+
+      <form onSubmit={handleGenerate} className="shrink-0 border-t border-slate-800 bg-slate-900 px-3 py-3 sm:px-6">
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1">
+            <AreaTexto rows={2} aria-label="Mensaje para el asistente" maxLength={1500} value={prompt}
+              onChange={e => setPrompt(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  if (!e.repeat) handleGenerate();
+                }
+              }}
+              placeholder={borrador ? 'Escribe tu solicitud o ajusta la propuesta…' : 'Escribe tu solicitud…'}
+              acento="amber-suave" className="block w-full resize-none text-base sm:text-sm" />
+          </div>
+          <button type="submit" aria-label="Enviar a Gemini" disabled={ocupado || !prompt.trim()}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-amber-500 text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-40">
+            <Send className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }

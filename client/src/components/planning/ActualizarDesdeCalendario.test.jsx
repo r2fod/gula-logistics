@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '../../test/render';
+import { render, screen, fireEvent, cleanup, within } from '../../test/render';
 import ActualizarDesdeCalendario from './ActualizarDesdeCalendario';
 
 const EQUIPO = [
@@ -27,6 +27,23 @@ const pintar = (leerApuntes) => {
 };
 
 describe('ActualizarDesdeCalendario', () => {
+  it('deja sustituir a una persona en una tarea antes de confirmar y conserva los avisos que cruzan la semana', async () => {
+    const evento = { ...PRODU, fecha: '2026-10-12', hora: '20:00' };
+    const onGuardar = pintar(vi.fn().mockResolvedValue({ configurado: true, apuntes: [evento] }));
+    const fila = (await screen.findByText('Produ Faro - Recogida y vuelta a base')).closest('li');
+    fireEvent.click(within(fila).getByText('Cambiar asignación'));
+    const marcada = within(fila).getByRole('button', { pressed: true });
+    const sustituta = within(fila).getByRole('button', { pressed: false });
+    fireEvent.click(marcada);
+    fireEvent.click(sustituta);
+    expect(onGuardar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Añadir \d+ tareas al planning/ }));
+    const cambios = onGuardar.mock.calls[0][0];
+    const recogida = cambios.sundayMonday.tasks.find(t => /vuelta a base/.test(t.text));
+    expect(recogida.assigned).toEqual([sustituta.textContent]);
+    expect(cambios.meta.avisos).toContain('Produ Faro: la descarga en base y la limpieza del vehículo quedan para la semana siguiente (martes 13).');
+  });
+
   it('BUG evitado: permite cambiar el equipo de una propuesta ya abierta sin añadir tareas', async () => {
     const leer = vi.fn().mockResolvedValue({ configurado: true, apuntes: [PRODU] });
     const onGuardar = pintar(leer);

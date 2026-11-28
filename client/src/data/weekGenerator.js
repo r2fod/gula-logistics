@@ -23,13 +23,15 @@ import { EVENT_CATEGORIES } from './eventNaming';
 import { enlaceMaps, LUGAR_BASE } from './mapas';
 import { asignarEquipo } from './optimizadorPlanning';
 import { candidatosDePerfil, clasificarEquipo } from './equipoRoles';
-import { DIAS_SEMANA as DIAS, equipoParaReparto, LIMITES_POR_DEFECTO, restriccionesDelEquipo } from './disponibilidad';
+import { DIAS_SEMANA as DIAS, equipoParaReparto, LIMITES_POR_DEFECTO, restriccionesDelEquipo, restriccionQueBloquea } from './disponibilidad';
 import { plano } from '../utils/texto';
 import { nombreEnTexto } from './nombresTrabajadores';
 import { PREFIJO_ID, aIso, fechaLocal, formatearRango, sumarDias } from './fechasSemana';
 import { diaHabilCercano, festivoEn, festivosLocales } from './festivos';
 import { eventosParaAlquiler } from './recordatoriosAlquiler';
 import { esRecado, flotaSinRecados } from './flota';
+import { aMinutos } from './horarios';
+import { colocarPreparaciones, escalonarTrabajo, perfilOperativo } from './fasesEvento';
 
 // Se siguen exportando desde aquí (tests y quien ya los importaba).
 export { PREFIJO_ID, martesDeSemana, formatearRango, weekIdParaInicio } from './fechasSemana';
@@ -79,7 +81,8 @@ export const eventosDelCalendario = (apuntes = [], inicio, fin) => extraerEvento
 
 function extraerEventos(apuntes, inicio, fin) {
   const dentro = (a) => a.fecha >= aIso(inicio) && a.fecha <= aIso(fin);
-  const candidatos = apuntes.filter(a => TIPOS_EVENTO.includes(a.tipo)).flatMap(porDias).filter(dentro);
+  const candidatos = apuntes.filter(a => TIPOS_EVENTO.includes(a.tipo) && !/^visita tecnica\b/.test(plano(a.titulo)))
+    .flatMap(porDias).filter(dentro);
 
   // "DESCARGA ..." apuntada como boda: es una descarga de logística, no un evento.
   const descargas = candidatos.filter(a => /^descarga\b/i.test(a.titulo.trim()));
@@ -172,6 +175,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
   const rosterActivo = equipoParaReparto(roster, { meta: { limites, personasElegidas } });
   const vacaciones = extraerVacaciones(apuntes, rosterActivo);
   const pools = clasificarEquipo(rosterActivo);
+  const restriccionesActivas = [...restriccionesDelEquipo(rosterActivo), ...restricciones];
   const avisos = [...avisosFusion];
 
   const diaDeFecha = (iso) => JS_DIA[fechaLocal(iso).getDay()];
@@ -184,71 +188,127 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
   const nueva = (t) => { tareas.push({ n: 1, lugar: LUGAR_BASE, maps: '', ...t }); };
   const mapa = enlaceMaps;
 
-  const eventosPorDia = {};
-  eventos.forEach(e => { (eventosPorDia[e.fecha] = eventosPorDia[e.fecha] || []).push(e); });
+  const cargas = [];
+  const serviciosConVajilla = [];
+  const avisosCruceSemana = [];
+  const aviso = (texto) => { avisos.push(texto); };
+  const avisarCruce = (evento, fase) => {
+    const mensaje = `${evento.nombre}: ${fase} quedan para la semana siguiente (martes ${sumarDias(finSemana, 1).getDate()}).`;
+    avisosCruceSemana.push({ evento: evento.nombre, fechaServicio: evento.fecha, mensaje });
+    aviso(mensaje);
+  };
+  const personalDeCarga = candidatosDePerfil(pools, 'carga').map(p => p.name);
+  const capacidad = (dia, ini, fin) => {
+    const fecha = aIso(fechas[dia]);
+    return personalDeCarga.filter(nombre => !restriccionQueBloquea(restriccionesActivas, nombre, dia, ini, fin)
+      && !vacaciones.some(v => v.nombre === nombre && v.desde <= fecha && fecha <= v.hasta)
+      && !fijas.some(t => t.dia === dia && t.ini < fin && ini < t.fin && t.personas?.includes(nombre))).length;
+  };
+  const escalonar = (propuesta, adelanto, primeraHora = MIN_INICIO) => escalonarTrabajo(
+    propuesta, tareas.filter(t => t.pool === 'carga'), { primeraHora, adelanto, capacidad },
+  );
+
+  const cierreEnBase = (evento, perfil, dia, finRecogida) => {
+    const alDiaSiguiente = finRecogida + perfil.descargar + perfil.lavar > 23 * 60;
+    const indice = DIAS.indexOf(dia) + (alDiaSiguiente ? 1 : 0);
+    const diaBase = DIAS[indice];
+    if (!diaBase) {
+      avisarCruce(evento, 'la descarga en base y la limpieza del vehículo');
+      return;
+    }
+    const ini = alDiaSiguiente ? 9 * 60 : finRecogida;
+    const finDescarga = ini + perfil.descargar;
+    const comun = { dia: diaBase, evento: evento.nombre, fechaServicio: evento.fecha };
+    nueva({ ...comun, ini, fin: finDescarga, accion: 'Descarga del vehículo en base', n: perfil.personas, pool: 'carga' });
+    nueva({ ...comun, ini: finDescarga, fin: finDescarga + perfil.lavar, accion: 'Limpieza del vehículo', pool: 'conductores' });
+  };
 
   eventos.forEach(e => {
     const dia = diaDeFecha(e.fecha);
     const idx = DIAS.indexOf(dia);
-    const grande = (e.pax || 0) >= 150;
+    const perfil = perfilOperativo(e);
     const esBoda = e.tipo === 'boda';
-    const sinHora = !e.hora;
-    if (sinHora) avisos.push(`${e.nombre}: el calendario no trae la hora de inicio, horario propuesto.`);
-    if (!e.pax) avisos.push(`${e.nombre}: sin pax en el calendario (los costes compartidos se repartirán a partes iguales).`);
-
-    const H = e.hora ? aMin(e.hora) : (esBoda ? 18 * 60 + 30 : 12 * 60);
-    const margen = esBoda ? 330 : 60; // minutos entre el fin del montaje y el inicio
-    const durMontaje = esBoda ? 180 : (e.pax || 0) >= 100 ? 150 : 120;
+    const datosEvento = { evento: e.nombre, fechaServicio: e.fecha };
+    const hora = aMinutos(e.hora);
+    if (hora === null) aviso(`${e.nombre}: el calendario no trae la hora de inicio, horario propuesto.`);
+    if (!e.pax) aviso(`${e.nombre}: sin pax en el calendario (los costes compartidos se repartirán a partes iguales).`);
+    if (perfil.recogida) aviso(`${e.nombre}: la recogida y la vuelta a base tienen horario estimado; confirma el fin del servicio.`);
+    const H = hora ?? perfil.hora;
     const lugar = e.sitio || 'Por confirmar';
+    if (/\b(?:posible|provisional|por confirmar)\b/.test(plano(e.nombre))) aviso(`${e.nombre}: el calendario indica que está por confirmar; valida el evento antes de aceptar el planning.`);
+    if (perfil.vajilla) serviciosConVajilla.push(e);
 
-    if (dia === 'sabado' && esBoda) {
-      // Las bodas del sábado conservan su secuencia de montaje y recogida.
-      nueva({ dia, ini: 7 * 60, fin: 12 * 60, evento: e.nombre, accion: 'Comida y montaje final', n: grande ? 4 : 3, pool: 'equipo', lugar, extra: { sabado: true, pax: e.pax } });
-      nueva({ dia, ini: 20 * 60 + 30, fin: 24 * 60 + 30, evento: e.nombre, accion: 'Recogida del evento', n: grande ? 3 : 2, pool: 'conductores', lugar, extra: { sabado: true, pax: e.pax } });
-      // Víspera: carga, descarga adelantada, y recogida del domingo.
-      const vispera = idx - 1;
-      const antevispera = idx - 2;
-      const diaCarga = grande ? DIAS[antevispera] : DIAS[vispera];
-      if (diaCarga && DIAS.indexOf(diaCarga) >= 0) {
-        nueva({ dia: diaCarga, ini: grande ? 15 * 60 : 8 * 60, fin: grande ? 18 * 60 : 9 * 60 + 30, evento: e.nombre, accion: grande ? 'Carga de material (2 camiones)' : 'Carga de material', n: grande ? 3 : 2, pool: 'carga', lugar: 'Almacén Base' });
+    const cargar = (diaCarga, ini, fin) => {
+      const propuesta = escalonar({ ...datosEvento, dia: diaCarga, ini, fin, n: perfil.personas }, 120);
+      cargas.push({ ...propuesta, perfil });
+      nueva({ ...propuesta, accion: 'Carga de material', pool: 'carga' });
+    };
+
+    if (dia === 'sabado' && esBoda && perfil.montaje && H >= 12 * 60) {
+      // Bodas del sábado: carga anticipada y remate el domingo si se recoge en el sitio.
+      const vispera = DIAS[idx - 1];
+      const diaCarga = perfil.grande ? DIAS[idx - 2] : vispera;
+      const cargaIni = perfil.grande ? 15 * 60 : 8 * 60;
+      cargar(diaCarga, cargaIni, cargaIni + Math.max(90, perfil.tiempoCarga));
+      if (perfil.mediano) {
+        nueva({ ...datosEvento, dia: vispera, ini: 10 * 60 + 30, fin: 16 * 60, accion: 'Descarga adelantada de material y estructura', n: perfil.personas, pool: 'conductores', lugar });
       }
-      if ((e.pax || 0) >= 100 && DIAS[vispera]) {
-        nueva({ dia: DIAS[vispera], ini: 10 * 60 + 30, fin: 16 * 60, evento: e.nombre, accion: 'Descarga adelantada de material y estructura', n: 2, pool: 'conductores', lugar });
+      nueva({ ...datosEvento, dia, ini: 7 * 60, fin: 12 * 60, accion: perfil.mediano ? 'Comida y montaje final' : 'Descarga + Montaje Estructura', n: perfil.grande ? 4 : 3, pool: 'equipo', lugar, extra: { pax: e.pax } });
+      if (perfil.recogida) {
+        const recogidaIni = Math.max(20 * 60 + 30, Math.ceil((H + perfil.servicio) / 30) * 30);
+        const domingo = DIAS[idx + 1];
+        const esMadrugada = recogidaIni >= 1440;
+        nueva({ ...datosEvento, dia: esMadrugada ? domingo : dia, ini: recogidaIni % 1440, fin: recogidaIni % 1440 + 240, accion: 'Recogida del evento', n: perfil.grande ? 3 : perfil.personasRecogida, pool: 'conductores', lugar, extra: { pax: e.pax } });
+        nueva({ ...datosEvento, dia: domingo, ini: 10 * 60, fin: 14 * 60, accion: 'Terminar de recoger en el sitio', n: perfil.mediano ? 3 : 2, pool: 'conductores', lugar });
+        cierreEnBase(e, perfil, domingo, 14 * 60);
       }
-      nueva({ dia: 'domingo', ini: 10 * 60, fin: 14 * 60, evento: e.nombre, accion: 'Terminar de recoger en el sitio', n: (e.pax || 0) >= 100 ? 3 : 2, pool: 'conductores', lugar, extra: { targetDay: 'Domingo' } });
       return;
     }
 
-    // Los demás eventos siguen el horario del calendario también en sábado.
-    const mFin = H - margen;
-    let mIni = mFin - durMontaje;
-    let cargaIni;
-    let cargaFin;
-    let cargaDia = dia;
-    if (mIni < MIN_INICIO) {
-      // Empieza tan pronto que no cabe montar y cargar por la mañana: la carga va la víspera.
-      mIni = Math.max(MIN_INICIO, mFin - durMontaje);
-      if (mFin - mIni < 60) { mIni = MIN_INICIO; }
-      const vispera = DIAS[idx - 1];
-      if (vispera && idx > 0) {
-        cargaDia = vispera; cargaIni = 16 * 60; cargaFin = 17 * 60 + 30;
-      } else {
-        avisos.push(`${e.nombre}: empieza a las ${hhmm(H)}, hay que cargar el lunes ${sumarDias(inicioMartes, -1).getDate()} (víspera): esa tarea va en la cola de lunes de la semana anterior, no en el martes de esta.`);
-        cargaDia = null;
-      }
-    } else {
-      cargaIni = mIni - 90; cargaFin = mIni - 30;
-      if (cargaIni < MIN_INICIO) { const d = MIN_INICIO - cargaIni; cargaIni += d; cargaFin += d; mIni += d; }
+    const margen = perfil.montaje ? perfil.margenMontaje : 30;
+    let finMontaje = Math.floor((H - margen) / 30) * 30;
+    let inicioMontaje = Math.max(MIN_INICIO, finMontaje - perfil.tiempoMontaje);
+    const duracionMinima = perfil.montaje ? 60 : 30;
+    const noCabeMontaje = inicioMontaje + duracionMinima > finMontaje;
+    if (perfil.montaje && !noCabeMontaje) {
+      const montaje = escalonar({ dia, ini: inicioMontaje, fin: finMontaje, n: perfil.personas }, 4 * 60, Math.min(inicioMontaje, MIN_INICIO + 30 + perfil.tiempoCarga));
+      if (montaje.ini !== inicioMontaje) aviso(`${e.nombre}: montaje adelantado a las ${hhmm(montaje.ini)} para poder repartir el equipo; confirma el acceso al recinto.`);
+      inicioMontaje = montaje.ini;
+      finMontaje = montaje.fin;
     }
-    const mFinReal = Math.max(mIni + 60, mFin);
+    const cargaIni = inicioMontaje - 30 - perfil.tiempoCarga;
+    const cargaEnVispera = noCabeMontaje || cargaIni < MIN_INICIO;
+    const vispera = DIAS[idx - 1];
+    const accion = perfil.montaje ? 'Descarga + Montaje Estructura' : 'Entrega y descarga de material';
+    if (cargaEnVispera) {
+      if (vispera) cargar(vispera, 16 * 60, 16 * 60 + perfil.tiempoCarga);
+      else aviso(`${e.nombre}: empieza a las ${hhmm(H)}, hay que preparar y cargar el lunes ${sumarDias(inicioMartes, -1).getDate()} (víspera), en la semana anterior.`);
+    } else cargar(dia, cargaIni, inicioMontaje - 30);
 
-    if (cargaDia) nueva({ dia: cargaDia, ini: redondear(cargaIni), fin: redondear(cargaFin), evento: e.nombre, accion: 'Carga de material', n: 2, pool: 'carga', lugar: 'Almacén Base' });
-    nueva({ dia, ini: redondear(mIni), fin: redondear(mFinReal), evento: e.nombre, accion: 'Descarga + Montaje Estructura', n: 2, pool: 'carga', lugar });
-    if (esBoda || (e.pax || 0) >= 50) nueva({ dia, ini: redondear(mIni), fin: redondear(esBoda ? H : H + 120), evento: e.nombre, accion: 'Supervisión', n: 1, pool: 'supervisor', lugar });
-    const rIni = esBoda ? H + 240 : H + 210;
-    const rFin = esBoda ? H + 360 : H + 300;
-    nueva({ dia, ini: redondear(rIni), fin: redondear(rFin), evento: e.nombre, accion: 'Recogida y vuelta a base', n: esBoda ? 2 : 1, pool: 'conductores', lugar });
+    if (noCabeMontaje) {
+      if (vispera) {
+        inicioMontaje = Math.max(18 * 60, 16 * 60 + perfil.tiempoCarga + 30);
+        nueva({ ...datosEvento, dia: vispera, ini: inicioMontaje, fin: inicioMontaje + perfil.tiempoMontaje, accion, n: perfil.personas, pool: 'carga', lugar });
+      }
+      aviso(`${e.nombre}: la ${perfil.montaje ? 'descarga y el montaje no caben' : 'entrega no cabe'} antes del servicio; confirma el acceso al recinto la víspera.`);
+    } else {
+      nueva({ ...datosEvento, dia, ini: inicioMontaje, fin: finMontaje, accion, n: perfil.personas, pool: 'carga', lugar });
+    }
+    if (perfil.llevaSupervisor) nueva({ ...datosEvento, dia, ini: noCabeMontaje ? H : inicioMontaje, fin: esBoda && !noCabeMontaje ? H : H + 120, accion: 'Supervisión', n: 1, pool: 'supervisor', lugar });
+    if (!perfil.recogida) return;
+
+    const recogidaIni = Math.ceil((H + perfil.servicio) / 30) * 30;
+    const diaRecogida = DIAS[idx + Math.floor(recogidaIni / 1440)];
+    if (!diaRecogida) {
+      avisarCruce(e, 'la recogida, la descarga en base y la limpieza del vehículo');
+      return;
+    }
+    const ini = recogidaIni % 1440;
+    const fin = ini + perfil.retorno;
+    nueva({ ...datosEvento, dia: diaRecogida, ini, fin, accion: 'Recogida y vuelta a base', n: perfil.personasRecogida, pool: 'conductores', lugar });
+    cierreEnBase(e, perfil, diaRecogida, fin);
   });
+  colocarPreparaciones(cargas, { primeraHora: MIN_INICIO, nueva, avisar: aviso });
 
   // ── Descargas apuntadas como "boda": descarga adelantada de la boda más cercana ──
   descargas.forEach(a => {
@@ -265,16 +325,15 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     });
   });
 
-  // ── Preparación y limpieza de la semana (si hay eventos de jueves en adelante o sábado) ──
-  const eventosGrandes = eventos.filter(e => DIAS.indexOf(diaDeFecha(e.fecha)) >= DIAS.indexOf('jueves'));
-  if (eventosGrandes.length > 0) {
-    const nombres = [...new Set(eventosGrandes.map(e => e.nombre))].join(' + '); // un rodaje de varios días, una vez
-    nueva({ dia: 'miercoles', ini: 9 * 60, fin: 15 * 60, evento: nombres, accion: 'Preparación y organización de material (checklist)', n: 3, pool: 'prepEquipo', lugar: 'Almacén Base' });
-    nueva({ dia: 'miercoles', ini: 9 * 60, fin: 15 * 60, evento: CAT_LIMPIEZA, accion: 'Limpieza y empaquetado de vajilla y utensilios para los eventos', n: 2, pool: 'limpieza', lugar: 'Almacén Base' });
+  // Los utensilios siguen su circuito de limpieza, separado del vehículo.
+  if (serviciosConVajilla.some(e => DIAS.indexOf(diaDeFecha(e.fecha)) >= DIAS.indexOf('jueves'))) {
+    nueva({ dia: 'miercoles', ini: 9 * 60, fin: 15 * 60, evento: CAT_LIMPIEZA, accion: 'Limpieza y empaquetado de vajilla y utensilios para los eventos', n: 2, pool: 'limpieza' });
   }
+  const eventosPorDia = {};
+  serviciosConVajilla.forEach(e => { (eventosPorDia[e.fecha] = eventosPorDia[e.fecha] || []).push(e); });
   // Limpieza tras cada evento de diario. Si las recogidas acaban de madrugada (bodas de
   // tarde-noche) se limpia a la mañana siguiente; si esa mañana es sábado, el domingo.
-  let limpiezaDomingo = eventos.some(e => diaDeFecha(e.fecha) === 'sabado');
+  let limpiezaDomingo = serviciosConVajilla.some(e => diaDeFecha(e.fecha) === 'sabado');
   Object.entries(eventosPorDia).forEach(([iso, lista]) => {
     const dia = diaDeFecha(iso);
     if (['sabado', 'domingo', 'lunes'].includes(dia)) return;
@@ -340,7 +399,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
   const fechasIso = Object.fromEntries(DIAS.map(d => [d, aIso(fechas[d])]));
   const { asignados, horas, avisos: avisosReparto } = asignarEquipo({
     // La disponibilidad fija de cada persona (su ficha) cuenta igual que la de la semana.
-    equipo: rosterActivo, restricciones: [...restriccionesDelEquipo(rosterActivo), ...restricciones], limites, vacaciones, fechas: fechasIso, fijas,
+    equipo: rosterActivo, restricciones: restriccionesActivas, limites, vacaciones, fechas: fechasIso, fijas,
     tareas: tareas.map((t, i) => ({
       clave: i, dia: t.dia, ini: t.ini, fin: t.fin <= t.ini ? t.fin + 1440 : t.fin, n: t.n,
       candidatos: candidatosDePerfil(pools, t.pool).map(p => p.name),
@@ -359,15 +418,16 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
   const trucksTexto = camiones.length >= 2 ? `${camiones[1]} + ${camiones[0]}` : (camiones[0] || 'Camión');
 
   colocadas.forEach(t => {
-    if (t.extra?.sabado || t.dia === 'sabado') {
+    const fechaServicio = t.fechaServicio ? { fechaServicio: t.fechaServicio } : {};
+    if (t.dia === 'sabado') {
       weddings.push({
         location: t.lugar, truck: trucksTexto, details: `${t.evento} — ${t.accion}${t.extra?.pax ? ` (${t.extra.pax} pax)` : ''}`,
-        timeFrame: rango(t.ini, t.fin), mapsUrl: mapa(t.lugar), assigned: t.assigned, completed: false, event: t.evento, perfil: t.pool, personas: t.n, _ini: t.ini,
+        timeFrame: rango(t.ini, t.fin), mapsUrl: mapa(t.lugar), assigned: t.assigned, completed: false, event: t.evento, perfil: t.pool, personas: t.n, ...fechaServicio, _ini: t.ini,
       });
       return;
     }
     // perfil y personas: para poder reajustarla luego sin adivinar quién puede hacerla.
-    const base = { text: escribirTexto(t), location: t.lugar, timeFrame: rango(t.ini, t.fin), mapsUrl: mapa(t.lugar), assigned: t.assigned, completed: false, event: t.evento, perfil: t.pool, personas: t.n };
+    const base = { text: escribirTexto(t), location: t.lugar, timeFrame: rango(t.ini, t.fin), mapsUrl: mapa(t.lugar), assigned: t.assigned, completed: false, event: t.evento, perfil: t.pool, personas: t.n, ...fechaServicio };
     if (t.dia === 'domingo' || t.dia === 'lunes') compartidas.push({ ...base, targetDay: t.extra?.targetDay || (t.dia === 'lunes' ? 'Lunes' : 'Domingo'), _dia: t.dia, _ini: t.ini });
     else if (schedule[t.dia]) schedule[t.dia].tasks.push({ ...base, _ini: t.ini });
   });
@@ -435,6 +495,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     descargas: descargas.length,
     tareas: Object.values(schedule).reduce((a, d) => a + d.tasks.length, 0) + bodasFinal.length + sundayMonday.length,
     avisos: semana.meta.avisos,
+    avisosCruceSemana,
     horasPorPersona: horas,
   };
   return { week: semana, resumen };

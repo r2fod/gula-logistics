@@ -56,7 +56,7 @@ describe('comprobar tareas en el planning', () => {
     const antes = semana([{ id: 'mi1', text: 'Carga', timeFrame: '08:00 - 09:00', assigned: ['Luis'] }]);
     const propuesta = semana([{ id: 'mi1', text: 'Carga', timeFrame: '08:00 - 09:00', assigned: ['Luis'] }, { id: 'mi2', text: 'Recoger generador 7k', timeFrame: '10:00 - 10:30', assigned: ['Eva'] }]);
     expect(tareasNuevas(antes, propuesta)).toEqual([{ dia: 'miercoles', clave: 'mi2', texto: 'Recoger generador 7k', personas: ['Eva'] }]);
-    const cambiada = asignarEnPropuesta(propuesta, 'mi2', ['Ana']);
+    const cambiada = asignarEnPropuesta(propuesta, { dia: 'miercoles', tarea: propuesta.schedule.miercoles.tasks[1] }, ['Ana']);
     expect(cambiada.schedule.miercoles.tasks[1].assigned).toEqual(['Ana']);
     expect(cambiada.schedule.miercoles.tasks[0]).toBe(propuesta.schedule.miercoles.tasks[0]);
   });
@@ -80,7 +80,8 @@ describe('el asistente sabe sin Gemini y aprende de las correcciones', () => {
   it('lo que el admin corrige en «¿Quién va?» se convierte en una regla propuesta; si no corrige nada, no', () => {
     const antes = semana([]);
     const deGemini = semana([{ id: 'mi2', text: 'Recoger generador 7k', timeFrame: '10:00 - 10:30', assigned: ['Eva'] }]);
-    expect(preferenciasDeCorrecciones(antes, deGemini, asignarEnPropuesta(deGemini, 'mi2', ['Ana']))).toEqual(['Para «Recoger generador 7k» prefiero a Ana.']);
+    const corregida = asignarEnPropuesta(deGemini, { dia: 'miercoles', tarea: deGemini.schedule.miercoles.tasks[0] }, ['Ana']);
+    expect(preferenciasDeCorrecciones(antes, deGemini, corregida)).toEqual(['Para «Recoger generador 7k» prefiero a Ana.']);
     expect(preferenciasDeCorrecciones(antes, deGemini, deGemini)).toEqual([]);
   });
 });

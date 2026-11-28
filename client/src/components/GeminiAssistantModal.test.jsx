@@ -97,6 +97,48 @@ describe('GeminiAssistantModal — memoria', () => {
 });
 
 describe('GeminiAssistantModal — revisar antes de aplicar', () => {
+  it('conserva la conversación y permite ajustar el borrador antes de guardarlo', async () => {
+    const guardar = vi.fn();
+    const actual = { updatedAt: 'v1', schedule: { martes: { tasks: [] } } };
+    const primera = { schedule: { martes: { tasks: [{ id: 'm1', text: 'Carga', timeFrame: '09:00 - 10:00', assigned: ['Ana'] }] } } };
+    const segunda = { schedule: { martes: { tasks: [{ ...primera.schedule.martes.tasks[0], timeFrame: '11:00 - 12:00' }] } } };
+    generar.mockResolvedValueOnce({ generatedJson: primera, resumen: 'He preparado la carga.' });
+    generar.mockResolvedValueOnce({ generatedJson: segunda });
+    render(<GeminiAssistantModal isOpen onClose={() => {}} onApplyGeneratedSchedule={guardar} activeWeekData={actual} workersList={[{ name: 'Ana' }]} />);
+    const enviar = (value) => {
+      fireEvent.change(screen.getByPlaceholderText(/Escribe tu solicitud/), { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: /Enviar a Gemini/ }));
+    };
+    enviar('Añade la carga del martes');
+    expect(await screen.findByText('He preparado la carga.')).toBeInTheDocument();
+    enviar('Mejor a las 11');
+    expect(screen.getByRole('log')).toHaveTextContent('Añade la carga del martes');
+    await waitFor(() => expect(generar).toHaveBeenLastCalledWith(expect.objectContaining({
+      peticion: 'Mejor a las 11', borrador: primera,
+      historial: [{ rol: 'usuario', texto: 'Añade la carga del martes' }, { rol: 'asistente', texto: 'He preparado la carga.' }],
+    })));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Aplicar esta Planificación/ })).toBeEnabled());
+    expect(guardar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Aplicar esta Planificación/ }));
+    await waitFor(() => expect(guardar).toHaveBeenCalledWith(segunda));
+    expect(await screen.findByText('Planning guardado.')).toBeInTheDocument();
+  });
+
+  it('bloquea el guardado de una propuesta hecha sobre una versión anterior de la semana', async () => {
+    const guardar = vi.fn();
+    const actual = { updatedAt: 'v1', schedule: { martes: { tasks: [] } } };
+    generar.mockResolvedValueOnce({ generatedJson: { schedule: { martes: { tasks: [] } } } });
+    const vista = (semana) => <GeminiAssistantModal isOpen onClose={() => {}} onApplyGeneratedSchedule={guardar} activeWeekData={semana} />;
+    const { rerender } = render(vista(actual));
+    fireEvent.change(screen.getByPlaceholderText(/Escribe tu solicitud/), { target: { value: 'Revisa la carga' } });
+    fireEvent.click(screen.getByRole('button', { name: /Enviar a Gemini/ }));
+    await screen.findByRole('button', { name: /Aplicar esta Planificación/ });
+    rerender(vista({ ...actual, updatedAt: 'v2' }));
+    expect(screen.getByText(/La semana cambió desde que se preparó/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Aplicar esta Planificación/ })).toBeNull();
+    expect(guardar).not.toHaveBeenCalled();
+  });
+
   it('enseña qué cambia respecto a la semana actual y avisa de gente que no está en el equipo', async () => {
     const actual = { schedule: { martes: { tasks: [{ id: 'm1', text: 'Carga', timeFrame: '09:00 - 10:00', assigned: ['Ana'] }] } } };
     const propuesta = { schedule: { martes: { tasks: [
@@ -151,7 +193,7 @@ describe('GeminiAssistantModal — revisar antes de aplicar', () => {
     await waitFor(() => expect(api.getAiMemories).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: /Ana no puede el jueves/ }));
     fireEvent.click(screen.getByRole('button', { name: /Enviar a Gemini/ }));
-    expect(await screen.findByText(/^0 tokens · Entendido sin gastar Gemini/)).toBeInTheDocument();
+    expect(await screen.findByText(/^0 tokens · Procesado en la app/)).toBeInTheDocument();
     expect(screen.getByText(/entra Luis/)).toBeInTheDocument();
     expect(extraer).not.toHaveBeenCalled();
   });

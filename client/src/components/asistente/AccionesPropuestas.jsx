@@ -8,7 +8,7 @@ const ICONOS = { tarifa: Euro, apunte: Wallet, festivo: CalendarX2, disponibilid
 // Las que no se pueden hacer salen con el motivo y sin casilla; tras aplicar, cada una dice
 // si se hizo. `onAplicar(acciones)` → [{ ok, error }] en el mismo orden (null: sin sesión
 // de admin, solo se enseñan).
-export default function AccionesPropuestas({ acciones = [], onAplicar = null }) {
+export default function AccionesPropuestas({ acciones = [], onAplicar = null, bloqueada = false }) {
   const [marcadas, setMarcadas] = useState(() => acciones.map(a => !!a.ok));
   const [resultados, setResultados] = useState(null);
   const [aplicando, setAplicando] = useState(false);
@@ -39,6 +39,7 @@ export default function AccionesPropuestas({ acciones = [], onAplicar = null }) 
                 <input
                   type="checkbox"
                   checked={marcadas[i]}
+                  disabled={bloqueada || aplicando}
                   onChange={(e) => setMarcadas(m => m.map((x, j) => (j === i ? e.target.checked : x)))}
                   aria-label={`Incluir: ${a.texto}`}
                   className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
@@ -63,7 +64,7 @@ export default function AccionesPropuestas({ acciones = [], onAplicar = null }) 
         <button
           type="button"
           onClick={aplicar}
-          disabled={aplicando || !elegidas.length}
+          disabled={bloqueada || aplicando || !elegidas.length}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-xs font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition-all hover:bg-emerald-400 disabled:opacity-50"
         >
           <Check className="h-4 w-4" aria-hidden="true" />
