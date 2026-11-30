@@ -62,9 +62,14 @@ export function nombreDeEvento(apunte) {
   return /^(boda|evento|comuni[oó]n|cumple\w*|produ\w*|rodaje)\b/i.test(t) ? t : `${prefijo} ${t}`;
 }
 
+// Lo que el calendario escribe en el título mientras un evento no está confirmado.
+const POR_CONFIRMAR = /\b(?:posible|provisional|por confirmar)\b/;
+
 // La abreviatura «Boda Ana» admite «Boda Ana y Luis», pero no «Boda Anabel».
+// Confirmar un evento no lo convierte en otro: «Posible Cena Ana» es «Cena Ana».
 export function mismoEvento(a, b) {
-  const clave = (nombre) => plano(nombre).replace(/^(evento|boda|comunion|cumpleanos|produccion)\s+/, '').replace(/[?¿]/g, '').trim();
+  const clave = (nombre) => plano(nombre).replace(new RegExp(POR_CONFIRMAR, 'g'), ' ').replace(/[?¿()]/g, ' ')
+    .replace(/\s+/g, ' ').trim().replace(/^(evento|boda|comunion|cumpleanos|produccion)\s+/, '');
   const [corto, largo] = [clave(a), clave(b)].sort((x, y) => x.length - y.length);
   return !!corto && (corto === largo || (corto.length >= 3 && largo.startsWith(`${corto} y `)));
 }
@@ -253,7 +258,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     if (perfil.recogida) aviso(`${e.nombre}: la recogida y la vuelta a base tienen horario estimado; confirma el fin del servicio.`);
     const H = hora ?? perfil.hora;
     const lugar = e.sitio || 'Por confirmar';
-    if (/\b(?:posible|provisional|por confirmar)\b/.test(plano(e.nombre))) aviso(`${e.nombre}: el calendario indica que está por confirmar; valida el evento antes de aceptar el planning.`);
+    if (POR_CONFIRMAR.test(plano(e.nombre))) aviso(`${e.nombre}: el calendario indica que está por confirmar; valida el evento antes de aceptar el planning.`);
 
     const cargar = (diaCarga, ini, fin) => {
       const propuesta = escalonar({ ...datosEvento, dia: diaCarga, ini, fin, n: perfil.personas }, 120);
@@ -449,16 +454,18 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
 
   colocadas.forEach(t => {
     const fechaServicio = t.fechaServicio ? { fechaServicio: t.fechaServicio } : {};
+    // El origen de un recado viaja con la tarea, caiga el día que caiga: sin él se vuelve a proponer.
+    const origenRecado = t.extra?.recadosCalendario && { recadosCalendario: t.extra.recadosCalendario };
     if (t.dia === 'sabado') {
       weddings.push({
         location: t.lugar, truck: trucksTexto, details: `${t.evento} — ${t.accion}${t.extra?.pax ? ` (${t.extra.pax} pax)` : ''}`,
-        timeFrame: rango(t.ini, t.fin), mapsUrl: mapa(t.lugar), assigned: t.assigned, completed: false, event: t.evento, perfil: t.pool, personas: t.n, ...fechaServicio, _ini: t.ini,
+        timeFrame: rango(t.ini, t.fin), mapsUrl: mapa(t.lugar), assigned: t.assigned, completed: false, event: t.evento, perfil: t.pool, personas: t.n, ...fechaServicio, ...origenRecado, _ini: t.ini,
       });
       return;
     }
     // perfil y personas: para poder reajustarla luego sin adivinar quién puede hacerla.
     const base = { text: escribirTexto(t), location: t.lugar, timeFrame: rango(t.ini, t.fin), mapsUrl: mapa(t.lugar), assigned: t.assigned, completed: false, event: t.evento, perfil: t.pool, personas: t.n, ...fechaServicio,
-      ...(t.extra?.recadosCalendario && { recadosCalendario: t.extra.recadosCalendario }),
+      ...origenRecado,
     };
     if (t.dia === 'domingo' || t.dia === 'lunes') compartidas.push({ ...base, targetDay: t.extra?.targetDay || (t.dia === 'lunes' ? 'Lunes' : 'Domingo'), _dia: t.dia, _ini: t.ini });
     else if (schedule[t.dia]) schedule[t.dia].tasks.push({ ...base, _ini: t.ini });

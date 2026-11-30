@@ -81,6 +81,29 @@ describe('actualizar el planning desde el calendario', () => {
     expect(r.faltan[0].tareas.filter(t => t.dia === 'viernes').length).toBeGreaterThan(0);
   });
 
+  it('BUG evitado: un evento que pasa de «posible» a confirmado en el calendario no se vuelve a añadir', () => {
+    const conDuda = semana();
+    conDuda.schedule.jueves.tasks = [
+      { id: 'j1', text: 'Evento Posible Cena Faro - Carga de material', timeFrame: '09:00 - 11:00', assigned: ['Bruno'], event: 'Evento Posible Cena Faro' },
+    ];
+    const confirmado = [{ id: '9', fecha: '2026-10-08', tipo: 'corporativo', titulo: 'Cena Faro', pax: 40, hora: '20:00' }];
+    expect(eventosQueFaltan(conDuda, confirmado, { equipo: EQUIPO, ahora: AHORA }).faltan).toEqual([]);
+    expect(mismoEvento('Evento Cena Faro (por confirmar)', 'Evento Cena Faro')).toBe(true);
+    expect(mismoEvento('Boda Provisional Ana', 'Boda Ana')).toBe(true);
+    expect(mismoEvento('Evento Posible Cena Faro', 'Evento Merienda Faro')).toBe(false);
+  });
+
+  it('BUG evitado: un recado del sábado se propone con su tarea y, una vez añadido, no vuelve a salir', () => {
+    const recado = [{ id: '9', fecha: '2026-10-10', tipo: 'recogida', titulo: 'Recoger sillas 10:00' }];
+    const primera = eventosQueFaltan(semana(), recado, { equipo: EQUIPO, ahora: AHORA });
+    expect(primera.faltan.map(e => e.tareas.length)).toEqual([1]);
+    const anadida = anadirAlPlanning(semana(), primera.faltan[0].tareas, primera.faltan);
+    expect(eventosQueFaltan(anadida, recado, { equipo: EQUIPO, ahora: AHORA }).faltan).toEqual([]);
+    // Las guardadas antes del arreglo no llevan su origen: se reconocen por título, día y hora.
+    delete anadida.saturdaySpecial.weddings[0].recadosCalendario;
+    expect(eventosQueFaltan(anadida, recado, { equipo: EQUIPO, ahora: AHORA }).faltan).toEqual([]);
+  });
+
   it('BUG evitado: conserva recados con el mismo título en otros días o a otra hora', () => {
     const s = semana();
     s.schedule.martes.tasks.push({ id: 'm1', text: 'Logística Preparación - Recoger cajas', timeFrame: '09:00 - 10:00' });
@@ -143,7 +166,7 @@ describe('actualizar el planning desde el calendario', () => {
   });
 
   it('sin nada nuevo en el calendario, nada que añadir; sin fechas legibles, error', () => {
-    expect(eventosQueFaltan(semana(), APUNTES.slice(0, 1), { equipo: EQUIPO, ahora: AHORA })).toEqual({ faltan: [], avisos: [] });
+    expect(eventosQueFaltan(semana(), APUNTES.slice(0, 1), { equipo: EQUIPO, ahora: AHORA })).toEqual({ faltan: [], avisos: [], cambios: [] });
     expect(eventosQueFaltan({ meta: { dateRange: '' } }, APUNTES, { ahora: AHORA }).error).toMatch(/fechas/);
   });
 
@@ -187,5 +210,55 @@ describe('actualizar el planning desde el calendario', () => {
   it('pide el calendario de martes a lunes (la cola)', () => {
     expect(fechasParaCalendario(semana(), AHORA)).toEqual({ desde: '2026-10-06', hasta: '2026-10-12' });
     expect(fechasParaCalendario({ meta: {} }, AHORA)).toBeNull();
+  });
+});
+
+describe('aviso de eventos que han cambiado de día en el calendario', () => {
+  const cena = { id: '1', fecha: '2026-10-08', tipo: 'corporativo', titulo: 'Cena Faro', pax: 40, hora: '20:00' };
+  const conLaCena = () => {
+    const r = eventosQueFaltan(semana(), [cena], { equipo: EQUIPO, ahora: AHORA });
+    return anadirAlPlanning(semana(), r.faltan[0].tareas, r.faltan);
+  };
+  const boda = APUNTES[0];
+  const cambios = (planning, apuntes) => eventosQueFaltan(planning, apuntes, { equipo: EQUIPO, ahora: AHORA }).cambios || [];
+
+  it('BUG evitado: si un evento pasa a otro día se avisa, sin tocar sus tareas', () => {
+    const planning = conLaCena();
+    const antes = JSON.stringify(planning);
+    expect(cambios(planning, [boda, { ...cena, fecha: '2026-10-09' }]))
+      .toEqual(['Evento Cena Faro: en el calendario es el viernes 9 y en el planning sigue el jueves 8.']);
+    expect(JSON.stringify(planning)).toBe(antes);
+  });
+
+  it('sin cambios en el calendario no avisa de nada', () => {
+    expect(cambios(conLaCena(), [boda, cena])).toEqual([]);
+  });
+
+  it('BUG evitado: si deja de estar en la semana (otra semana, anulado u otro nombre) también avisa', () => {
+    expect(cambios(conLaCena(), [boda])).toEqual([
+      'Evento Cena Faro: el planning lo tiene el jueves 8, pero esta semana ya no está en el calendario (movido de semana, anulado o con otro nombre).',
+    ]);
+  });
+
+  it('BUG evitado: en las tareas sin fecha guardada se mira el día del montaje, no el de la carga', () => {
+    expect(cambios(semana(), [boda])).toEqual([]);
+    expect(cambios(semana(), [{ ...boda, fecha: '2026-10-09' }]))
+      .toEqual(['Boda Ana y Luis: en el calendario es el viernes 9 y en el planning sigue el miércoles 7.']);
+  });
+
+  it('un día que se quita de una producción se avisa', () => {
+    const rodaje = { id: '2', fecha: '2026-10-08', hasta: '2026-10-09', tipo: 'produccion', titulo: 'Produ Olmo', hora: '13:00' };
+    const r = eventosQueFaltan(semana(), [rodaje], { equipo: EQUIPO, ahora: AHORA });
+    const planning = anadirAlPlanning(semana(), r.faltan[0].tareas, r.faltan);
+    expect(cambios(planning, [boda, { ...rodaje, hasta: undefined }]))
+      .toEqual(['Produ Olmo: el calendario ya no lo tiene el viernes 9, y el planning sí.']);
+  });
+
+  it('las tareas desactivadas y las fechas de otra semana no avisan', () => {
+    const planning = conLaCena();
+    const tareas = [...Object.values(planning.schedule).flatMap(d => d.tasks), ...planning.saturdaySpecial.weddings, ...planning.sundayMonday.tasks];
+    tareas.filter(t => t.event === 'Evento Cena Faro').forEach(t => { t.active = false; });
+    planning.schedule.viernes.tasks.push({ id: 'v9', text: 'Cena Olmo - Carga de material', event: 'Cena Olmo', fechaServicio: '2026-10-13' });
+    expect(cambios(planning, [boda])).toEqual([]);
   });
 });

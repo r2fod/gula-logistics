@@ -125,6 +125,12 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
 
       {propuesta?.error && <p role="alert" className="text-sm text-rose-300">{propuesta.error}</p>}
       {propuesta?.faltan?.length === 0 && <p role="status" className="text-sm text-emerald-300">El planning ya tiene todos los eventos y recados del calendario de esta semana.</p>}
+      {propuesta?.cambios?.length > 0 && (
+        <section aria-label="Cambios en el calendario" className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200 animate-fadeIn">
+          <h4 className="font-bold">Han cambiado en el calendario. Las tareas no se mueven solas: revísalas en el cuadrante.</h4>
+          <ul className="mt-1 list-disc space-y-1 pl-4 break-words">{propuesta.cambios.map(a => <li key={a}>{a}</li>)}</ul>
+        </section>
+      )}
       {propuesta?.faltan?.length > 0 && (
         <fieldset aria-label="Propuesta del calendario" disabled={guardando} className="min-w-0 space-y-3 animate-fadeIn">
           <p className="text-[11px] text-slate-300">

@@ -104,6 +104,17 @@ describe('ActualizarDesdeCalendario', () => {
     expect(guardar.mock.calls[0]).toEqual(guardar.mock.calls[1]);
   });
 
+  it('BUG evitado: avisa de un evento movido de día aunque no falte nada que añadir', async () => {
+    const conRodaje = { ...semana, schedule: { ...semana.schedule, jueves: { tasks: [
+      { id: 'j1', text: 'Produ Faro - Supervisión', event: 'Produ Faro', fechaServicio: '2026-10-09', timeFrame: '12:00 - 14:00', assigned: [] },
+    ] } } };
+    render(<ActualizarDesdeCalendario semana={conRodaje} equipo={EQUIPO} onGuardar={vi.fn()} leerApuntes={vi.fn().mockResolvedValue({ configurado: true, apuntes: [{ ...PRODU, tipo: 'corporativo' }] })} />);
+    fireEvent.click(screen.getByRole('button', { name: /Actualizar desde calendario/ }));
+    const aviso = await screen.findByRole('region', { name: 'Cambios en el calendario' });
+    expect(aviso).toHaveTextContent('en el calendario es el jueves 8 y en el planning sigue el viernes 9');
+    expect(screen.queryByText(/ya tiene todos los eventos/)).toBeInTheDocument();
+  });
+
   it('sin el calendario configurado o con error, lo explica', async () => {
     pintar(vi.fn().mockResolvedValue({ configurado: false, apuntes: [] }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/no está configurado/);

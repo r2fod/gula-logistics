@@ -15,6 +15,7 @@ import { eventosParaAlquiler } from './recordatoriosAlquiler';
 import { tramoDeHorario } from './horarios';
 import { mismoNombre, nombreEnTexto } from './nombresTrabajadores';
 import { tareasActivas } from './checklistSemana';
+import { accionDeTarea, cambiosDeDia } from './cambiosDelCalendario';
 
 export { mismoEvento } from './weekGenerator';
 
@@ -62,15 +63,14 @@ function recadosQueFaltan(semana, apuntes, inicio) {
       return titulo && !tareas.some(t => {
         if (Array.isArray(t.tarea.recadosCalendario)) return t.tarea.recadosCalendario.includes(clave);
         if (t.dia !== dia || (hora !== null && tramoDeHorario(t.tarea.timeFrame)?.ini !== hora)) return false;
-        const partes = parseEventAndTask(t.texto);
-        const texto = plano(partes.explicit ? partes.specificTaskName : t.texto);
+        const texto = plano(accionDeTarea(t));
         return ` y ${texto} y `.includes(` y ${titulo} y `);
       });
     });
 }
 
 // Lo que falta: { faltan: [{ nombre, tipo, fechas, pax, hora, sitio, tareas: [{ clave, lista, dia, tarea }] }], avisos }
-// o { error }. Una producción se mira día a día (cada día de rodaje es un servicio). Los
+// o { error }; `cambios` son los avisos de eventos que han cambiado de día. Una producción se mira día a día (cada día de rodaje es un servicio). Los
 // recados que faltan salen uno por fila (tipo 'recogida').
 export function eventosQueFaltan(semana, apuntes = [], { equipo = [], ahora = new Date() } = {}) {
   const rango = getWeekRange(semana, ahora);
@@ -81,7 +81,8 @@ export function eventosQueFaltan(semana, apuntes = [], { equipo = [], ahora = ne
     mismoEvento(v.nombre, e.nombre) && (e.tipo !== 'produccion' || (v.fechaServicio ? v.fechaServicio === e.fecha : v.dia === diaDe(e.fecha)))
   ));
   const recados = recadosQueFaltan(semana, apuntes, inicio);
-  if (!faltan.length && !recados.length) return { faltan: [], avisos: [] };
+  const cambios = cambiosDeDia(semana, apuntes, inicio);
+  if (!faltan.length && !recados.length) return { faltan: [], avisos: [], cambios };
 
   // Sus tareas, como en el borrador, pero solo de lo que falta y con la gente ya
   // asignada en la semana como ocupada.
@@ -133,7 +134,7 @@ export function eventosQueFaltan(semana, apuntes = [], { equipo = [], ahora = ne
   const nombres = grupos.map(g => plano(g.nombre));
   return {
     faltan: grupos, avisos: resumen.avisos.filter(a => nombres.some(n => plano(a).includes(n))),
-    avisosCruceSemana: resumen.avisosCruceSemana,
+    avisosCruceSemana: resumen.avisosCruceSemana, cambios,
   };
 }
 
