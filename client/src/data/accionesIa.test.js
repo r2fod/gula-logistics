@@ -105,7 +105,7 @@ describe('validarAccion — cada acción con su efecto exacto, o el motivo de no
 });
 
 describe('aplicarAcciones — con las mismas piezas que los botones', () => {
-  const saldos = { workers: [{ id: 'ana', name: 'Ana', hourlyRate: 10, agreements: ['Extra a 10,00 € / hora (Por Defecto)'], breakdown: [{ concept: 'Rotura', amount: -5 }], currentBalance: -5 }] };
+  const saldos = { workers: [{ id: 'ana', name: 'Ana', revisionSaldo: 3, hourlyRate: 10, agreements: ['Extra a 10,00 € / hora (Por Defecto)'], breakdown: [{ concept: 'Rotura', amount: -5 }], currentBalance: -5 }] };
   const ctx = (extra = {}) => ({
     equipo,
     guardarFichas: vi.fn().mockResolvedValue(true),
@@ -142,10 +142,18 @@ describe('aplicarAcciones — con las mismas piezas que los botones', () => {
     const c = ctx();
     const acciones = [comprobar({ tipo: 'apunte', persona: 'Ana', clase: 'pago', importe: 20, concepto: 'Bizum' }), comprobar({ tipo: 'apunte', persona: 'Eva', clase: 'transporte', importe: 8 })];
     expect((await aplicarAcciones(acciones, c)).every(r => r.ok)).toBe(true);
-    expect(c.guardarSaldo).toHaveBeenCalledWith('ana', { breakdown: [{ concept: 'Rotura', amount: -5 }, acciones[0].item], currentBalance: -25 });
+    expect(c.guardarSaldo).toHaveBeenCalledWith('ana', { breakdown: [{ concept: 'Rotura', amount: -5 }, acciones[0].item], currentBalance: -25, revisionSaldo: 3 });
     const [id, nueva] = c.guardarSaldo.mock.calls[1];
     expect(id).toBe('eva');
-    expect(nueva).toMatchObject({ id: 'eva', name: 'Eva', breakdown: [acciones[1].item], currentBalance: 8 });
+    expect(nueva).toMatchObject({ id: 'eva', name: 'Eva', breakdown: [acciones[1].item], currentBalance: 8, revisionSaldo: null });
+  });
+
+  it('BUG evitado: el asistente comunica el conflicto de Saldos y no vuelve a escribir sin revisión', async () => {
+    const c = ctx({ guardarSaldo: vi.fn().mockResolvedValue({ conflicto: true }) });
+    const [r] = await aplicarAcciones([comprobar({ tipo: 'apunte', persona: 'Ana', clase: 'pago', importe: 20 })], c);
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/ficha de Saldos ha cambiado/) });
+    expect(c.guardarSaldo).toHaveBeenCalledTimes(1);
+    expect(c.usarSaldos).toHaveBeenCalledWith(saldos);
   });
 
   it('BUG evitado: si no se pueden leer los saldos no se escribe (un apunte sobre una copia vacía borraría los demás)', async () => {

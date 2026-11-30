@@ -156,27 +156,35 @@ export default function PartnerDashboardView({
   const balancesData = externalBalancesData || internalBalancesData || { workers: [] };
   const mergedBalancesData = fusionarSaldosConEquipo(balancesData, workersList);
 
-  // Actualiza un trabajador dentro de balancesData (en pantalla al instante)
-  // y lo guarda en MongoDB vía PUT /api/balances/:id. Solo admin (los
-  // botones que llaman a esto están ocultos si !adminUnlocked).
-  const persistWorkerBalance = async (workerId, updatedFields) => {
-    const currentWorkers = balancesData.workers || [];
-    const newWorkers = currentWorkers.map(w => w.id === workerId ? { ...w, ...updatedFields } : w);
-    const newBalancesData = { ...balancesData, workers: newWorkers };
-    setInternalBalancesData(newBalancesData);
-    if (externalSetBalancesData) externalSetBalancesData(newBalancesData);
-
-    // El estado "guardando..." (savingBalanceId) ya lo gestiona el propio
-    // TeamBalancesTab.jsx alrededor de cada llamada a esta función — no
-    // duplicarlo aquí (esta función no tiene ese estado, y llamarlo
-    // rompía el guardado de cualquier cambio con un ReferenceError).
-    const saved = await saveWorkerBalanceToAPI(workerId, updatedFields);
-    if (!saved) {
-      // El cambio ya se ve en pantalla (arriba, optimista) pero NO llegó a
-      // Mongo — sin este aviso, desaparecía solo en el siguiente refresco
-      // sin que nadie supiera por qué.
-      await alert('⚠️ No se pudo guardar este cambio de saldo en el servidor (posible sesión de administrador caducada o sin conexión). Se ve aquí pero puede desaparecer solo en unos segundos — vuelve a iniciar sesión de Admin y repite el cambio.', { type: 'warning' });
+  // Guarda contra la misma ficha sobre la que se preparó el cambio, aunque
+  // haya habido un refresco mientras el administrador confirmaba un borrado.
+  const persistWorkerBalance = async (workerId, updatedFields, ficha) => {
+    const revisionSaldo = ficha.revisionSaldo ?? null;
+    const saved = await saveWorkerBalanceToAPI(workerId, {
+      ...(revisionSaldo === null ? ficha : {}),
+      ...updatedFields,
+      revisionSaldo,
+    });
+    if (!saved || saved.conflicto) {
+      const frescos = saved?.conflicto && await fetchBalancesFromAPI({ soloServidor: true });
+      if (frescos) {
+        setInternalBalancesData(frescos);
+        externalSetBalancesData?.(frescos);
+      }
+      await alert(saved?.conflicto
+        ? 'Esta ficha de Saldos ha cambiado. Revisa los apuntes actuales y vuelve a guardar.'
+        : 'No se pudo guardar este cambio de saldo. Comprueba la conexión y la sesión de administrador.', { type: 'warning' });
+      return null;
     }
+    const actualizar = datos => {
+      const fichas = datos?.workers || [];
+      const previa = fichas.find(w => w.id === workerId);
+      if (previa?.revisionSaldo > saved.revisionSaldo) return datos;
+      const guardada = { ...ficha, ...saved };
+      return { ...datos, workers: previa ? fichas.map(w => w.id === workerId ? guardada : w) : [...fichas, guardada] };
+    };
+    setInternalBalancesData(actualizar);
+    externalSetBalancesData?.(actualizar);
     return saved;
   };
 
@@ -220,8 +228,9 @@ export default function PartnerDashboardView({
 
   // Siempre sobre la semana activa: lo que tenga estado propio de una semana (propuestas,
   // revisiones) lleva `key={activeWeekId}` para no aplicarse a otra al cambiar de semana.
-  const actualizarSemana = (_weekId, partialUpdate) => {
-    return onUpdateWeek?.({ ...activeWeekData, ...partialUpdate });
+  const actualizarSemana = (_weekId, partialUpdate, opciones) => {
+    const semana = { ...activeWeekData, ...partialUpdate };
+    return opciones ? onUpdateWeek?.(semana, opciones) : onUpdateWeek?.(semana);
   };
 
   const acciones = crearAcciones(
@@ -419,7 +428,7 @@ export default function PartnerDashboardView({
           key={`calendario-${activeWeekId}`}
           semana={activeWeekData}
           equipo={workersList}
-          onGuardar={(parcial) => actualizarSemana(activeWeekId, parcial)}
+          onGuardar={(parcial) => actualizarSemana(activeWeekId, parcial, { optimista: false })}
         />
       )}
 

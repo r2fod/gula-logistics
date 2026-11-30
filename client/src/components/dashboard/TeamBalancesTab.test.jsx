@@ -187,7 +187,7 @@ describe('TeamBalancesTab — bolsa de horas por meses', () => {
     fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-09' } });
     fireEvent.change(screen.getByLabelText('Hasta (incluido)'), { target: { value: '2026-10' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar meses' }));
-    await waitFor(() => expect(p.persistWorkerBalance).toHaveBeenCalledWith('luis', { purseInfo: { ...sinMeses.purseInfo, desde: '2026-09', hasta: '2026-10' } }));
+    await waitFor(() => expect(p.persistWorkerBalance).toHaveBeenCalledWith('luis', { purseInfo: { ...sinMeses.purseInfo, desde: '2026-09', hasta: '2026-10' } }, sinMeses));
     expect(await screen.findByText(/El servidor todavía no guarda los meses/)).toBeInTheDocument();
   });
 });

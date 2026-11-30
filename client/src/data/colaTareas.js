@@ -34,14 +34,14 @@ function encolar(cambio) {
   guardar([...leer().filter(p => !mismaTarea(p, cambio)), cambio]);
 }
 
-async function enviar({ weekId, dayKey, taskIndex, completed, reopened, completedAt, taskId, taskText }) {
+async function enviar({ weekId, dayKey, taskIndex, completed, reopened, completedAt, taskId, taskText, respetarReapertura }) {
   return fetchConLimite(`${API_BASE}/logistics/weeks/${weekId}/tasks`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     // `reopened` (opcional): true si alguien la desmarcó a propósito.
     // `completedAt`: hora real de completado. `taskId`/`taskText`: para que el
     // servidor la encuentre aunque ya no esté en esa posición.
-    body: JSON.stringify({ dayKey, taskIndex, completed, reopened, completedAt, taskId, taskText })
+    body: JSON.stringify({ dayKey, taskIndex, completed, reopened, completedAt, taskId, taskText, respetarReapertura })
   });
 }
 
@@ -58,8 +58,8 @@ const reintentable = (res) => !res || res.status >= 500 || res.status === 429 ||
  * tarea, nunca el resto del documento de la semana. Si no llega, queda en la cola.
  * `tarea`: la que se marca (tal como está en la semana), para llevar su id y su texto.
  */
-export async function patchTaskCompletionInAPI(weekId, dayKey, taskIndex, completed, reopened, completedAt, tarea = null) {
-  const cambio = { weekId, dayKey, taskIndex, completed, reopened, completedAt };
+export async function patchTaskCompletionInAPI(weekId, dayKey, taskIndex, completed, reopened, completedAt, tarea = null, respetarReapertura) {
+  const cambio = { weekId, dayKey, taskIndex, completed, reopened, completedAt, respetarReapertura };
   if (tarea) Object.assign(cambio, { taskId: (typeof tarea === 'object' && tarea.id) || null, taskText: getTaskText(tarea) || null });
   let res = null;
   try {
@@ -109,6 +109,7 @@ export function conTareasPendientes(semanas) {
     if (indice == null) return;
     const lista = [...getTaskListForDay(semana, dayKey)];
     const tarea = lista[indice];
+    if (pendiente.respetarReapertura && completed && tarea?.reopened) return;
     lista[indice] = { ...(typeof tarea === 'object' ? tarea : { text: tarea }), completed, reopened, completedAt };
     resultado[weekId] = { ...semana, ...buildTaskListPatch(semana, dayKey, lista) };
   });

@@ -4,7 +4,7 @@
 // texto, que guarda el fichaje, ni su gente, ni su posición— y las nuevas se reparten
 // con la gente ya asignada como ocupada (optimizadorPlanning.js). Funciones puras: la
 // lectura del calendario y el guardado los hace quien llama.
-import { eventosDelCalendario, esAlquilerContinuo, generarBorrador, tituloDeRecado } from './weekGenerator';
+import { claveDeRecado, eventosDelCalendario, esAlquilerContinuo, generarBorrador, horaDeRecado, mismoEvento, tituloDeRecado } from './weekGenerator';
 import { tareasDelPlanning } from './optimizadorPlanning';
 import { DIAS_SEMANA, limitesDe, personasElegidasDe, restriccionesDe, restriccionesEfectivas, restriccionQueBloquea } from './disponibilidad';
 import { getWeekRange } from './taskPlanning';
@@ -14,19 +14,13 @@ import { plano } from '../utils/texto';
 import { eventosParaAlquiler } from './recordatoriosAlquiler';
 import { tramoDeHorario } from './horarios';
 import { mismoNombre, nombreEnTexto } from './nombresTrabajadores';
+import { tareasActivas } from './checklistSemana';
+
+export { mismoEvento } from './weekGenerator';
 
 const DIAS_LISTA = ['martes', 'miercoles', 'jueves', 'viernes'];
 const JS_DIA = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 const diaDe = (iso) => JS_DIA[fechaLocal(iso).getDay()];
-
-// "Boda Ana y Luis" ≈ "Boda Ana" ≈ "Ana y Luis": sin el tipo delante y uno empieza por el otro.
-const clave = (nombre) => plano(nombre).replace(/^(evento|boda|comunion|cumpleanos|produccion)\s+/, '').replace(/[?¿]/g, '').trim();
-export function mismoEvento(a, b) {
-  const x = clave(a);
-  const y = clave(b);
-  if (!x || !y) return false;
-  return x === y || (Math.min(x.length, y.length) >= 3 && (x.startsWith(y) || y.startsWith(x)));
-}
 
 // Eventos que ya salen en la semana: [{ nombre, dia }] (de `event`, del texto
 // "EVENTO - Tarea" y de week.events, sin día). Las tareas desactivadas también cuentan.
@@ -53,17 +47,25 @@ function eventosEnSemana(semana) {
 }
 
 // Recados del calendario (recoger o devolver material, alquileres de un día) de la semana,
-// de martes a lunes, que no salen en el planning: su título (sin la hora) no está en el
-// texto de ninguna tarea. Antes el botón solo miraba eventos y un recado apuntado después
-// no llegaba nunca. Los alquileres continuos («Camión X» de varias semanas) no son tareas.
+// de martes a lunes. Las tareas antiguas se reconocen por título y día, y por hora si
+// estaba indicada. Las generadas guardan el origen, incluso si se movieron por festivo.
 function recadosQueFaltan(semana, apuntes, inicio) {
   const desde = aIso(inicio);
   const hasta = aIso(sumarDias(inicio, 6));
-  const textos = tareasDelPlanning(semana).map(t => plano(t.texto));
+  const tareas = tareasActivas(semana);
   return apuntes.filter(a => a?.tipo === 'recogida' && !esAlquilerContinuo(a) && a.fecha >= desde && a.fecha <= hasta)
     .filter(a => {
-      const t = plano(tituloDeRecado(a.titulo));
-      return t && !textos.some(x => x.includes(t));
+      const titulo = plano(tituloDeRecado(a.titulo));
+      const hora = horaDeRecado(a);
+      const clave = claveDeRecado(a);
+      const dia = diaDe(a.fecha);
+      return titulo && !tareas.some(t => {
+        if (Array.isArray(t.tarea.recadosCalendario)) return t.tarea.recadosCalendario.includes(clave);
+        if (t.dia !== dia || (hora !== null && tramoDeHorario(t.tarea.timeFrame)?.ini !== hora)) return false;
+        const partes = parseEventAndTask(t.texto);
+        const texto = plano(partes.explicit ? partes.specificTaskName : t.texto);
+        return ` y ${texto} y `.includes(` y ${titulo} y `);
+      });
     });
 }
 
@@ -113,13 +115,20 @@ export function eventosQueFaltan(semana, apuntes = [], { equipo = [], ahora = ne
       || (x.tarea.event === 'Limpieza Eventos' && corto && g.fechas.includes(x.tarea.fechaServicio) && plano(x.tarea.text || x.tarea.details || '').endsWith(`(${corto})`)));
   });
   // Cada recado, su fila con su tarea (el generador junta los del mismo día y hora en una).
-  const usadas = new Set(grupos.flatMap(g => g.tareas.map(t => t.clave)));
+  const gruposRecados = new Map();
   recados.forEach(a => {
     const titulo = tituloDeRecado(a.titulo);
-    const suyas = generadas.filter(x => !usadas.has(x.clave) && plano(x.tarea.text || '').includes(plano(titulo)));
-    suyas.forEach(x => usadas.add(x.clave));
-    grupos.push({ nombre: titulo, tipo: 'recogida', fechas: [a.fecha], pax: null, hora: a.hora || null, sitio: a.sitio || null, tareas: suyas });
+    const clave = claveDeRecado(a);
+    const tarea = generadas.find(x => x.tarea.recadosCalendario?.includes(clave));
+    const grupo = tarea?.clave || clave;
+    const previo = gruposRecados.get(grupo);
+    if (previo) {
+      gruposRecados.set(grupo, { ...previo, nombre: `${previo.nombre} y ${titulo}`, fechas: [...new Set([...previo.fechas, a.fecha])] });
+      return;
+    }
+    gruposRecados.set(grupo, { nombre: titulo, tipo: 'recogida', fechas: [a.fecha], pax: null, hora: a.hora || null, sitio: a.sitio || null, tareas: tarea ? [tarea] : [] });
   });
+  grupos.push(...gruposRecados.values());
   // Solo los avisos de lo que se propone (no los de las tareas generales que se dejan fuera).
   const nombres = grupos.map(g => plano(g.nombre));
   return {

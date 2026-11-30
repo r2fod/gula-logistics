@@ -1,14 +1,32 @@
-import React from 'react';
+import { useSyncExternalStore } from 'react';
 import { Clock, Lock, Pin } from 'lucide-react';
 import EstadoVacio from '../ui/EstadoVacio';
 import InsigniaTipo from '../dashboard/fichajes/InsigniaTipo';
 import { fechaDeFichaje, horaDeFichaje } from '../../data/fichajes';
 import { formatearHoras } from '../../data/formatoFinanciero';
+import { estadosDeEnvioFichajes, observarColaFichajes } from '../../data/apiFichajes';
+
+function EstadoEnvio({ pendiente, rechazado }) {
+  if (rechazado) return <span className="text-xs font-semibold text-rose-300">Envío rechazado</span>;
+  return pendiente ? (
+    <span className="text-xs font-semibold text-amber-300">Pendiente de sincronizar</span>
+  ) : (
+    <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-300">
+      <Lock className="h-3 w-3" aria-hidden="true" /> Registrado
+    </span>
+  );
+}
 
 // «Mis fichajes» en la vista del trabajador: lo que ha fichado esta semana, en tarjetas
 // en el móvil y en tabla desde tablet. Solo puede AÑADIR uno olvidado (onAnadir); editar
 // o borrar es cosa del admin. `duracionDeSalida`: Map id de salida → horas de su turno.
 export default function HistorialFichajes({ fichajes = [], duracionDeSalida = new Map(), onAnadir }) {
+  const estados = JSON.parse(useSyncExternalStore(observarColaFichajes, estadosDeEnvioFichajes));
+  const pendientes = new Set(estados.pendientes);
+  const rechazados = new Set(estados.rechazados);
+  const quedan = fichajes.filter(fichaje => pendientes.has(fichaje.id)).length;
+  const fallidos = fichajes.filter(fichaje => rechazados.has(fichaje.id)).length;
+  const enviados = fichajes.length - quedan - fallidos;
   return (
     <div className="bg-slate-900/90 border border-slate-800/90 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl backdrop-blur-xl space-y-4 flex-1 flex flex-col">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3 shrink-0">
@@ -17,8 +35,10 @@ export default function HistorialFichajes({ fichajes = [], duracionDeSalida = ne
           <span>Mi Historial de Fichajes Registrados</span>
         </h3>
         <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-400 font-semibold bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800 hidden sm:inline-block">
-            {fichajes.length} {fichajes.length === 1 ? 'fichaje enviado' : 'fichajes enviados'}
+          <span role="status" className="text-xs text-slate-300 font-semibold bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800">
+            {enviados} {enviados === 1 ? 'fichaje enviado' : 'fichajes enviados'}
+            {quedan > 0 && <span className="text-amber-300"> · {quedan} {quedan === 1 ? 'pendiente' : 'pendientes'}</span>}
+            {fallidos > 0 && <span className="text-rose-300"> · {fallidos} {fallidos === 1 ? 'rechazado' : 'rechazados'}</span>}
           </span>
           <button
             type="button"
@@ -47,13 +67,11 @@ export default function HistorialFichajes({ fichajes = [], duracionDeSalida = ne
                 <p className="text-xs text-slate-300 font-medium">
                   <Pin className="w-3.5 h-3.5 inline-block align-[-2px] mr-1" aria-hidden="true" />{entry.taskName || entry.note || 'Turno General'}
                 </p>
-                <div className="flex items-center justify-between pt-2 border-t border-slate-800/60 mt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/60 mt-1">
                   <span className="text-[11px] text-slate-400">
                     {duracionDeSalida.has(entry.id) ? `Duración: ${formatearHoras(duracionDeSalida.get(entry.id))}` : 'Turno registrado'}
                   </span>
-                  <span className="text-[11px] font-bold text-amber-300 flex items-center gap-1">
-                    <Lock className="w-3 h-3 text-amber-400" /> Bloqueado
-                  </span>
+                  <EstadoEnvio pendiente={pendientes.has(entry.id)} rechazado={rechazados.has(entry.id)} />
                 </div>
               </div>
             ))}
@@ -87,10 +105,7 @@ export default function HistorialFichajes({ fichajes = [], duracionDeSalida = ne
                       ) : '—'}
                     </td>
                     <td className="py-3 px-3">
-                      <span className="text-[11px] font-bold text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 inline-flex items-center space-x-1 whitespace-nowrap">
-                        <Lock className="w-3 h-3 text-amber-400" aria-hidden="true" />
-                        <span>Guardado</span>
-                      </span>
+                      <EstadoEnvio pendiente={pendientes.has(entry.id)} rechazado={rechazados.has(entry.id)} />
                     </td>
                     <td className="py-3 px-3 text-right text-[11px] font-bold text-amber-300 whitespace-nowrap">Solo Admin</td>
                   </tr>

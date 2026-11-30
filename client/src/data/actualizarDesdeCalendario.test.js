@@ -81,6 +81,31 @@ describe('actualizar el planning desde el calendario', () => {
     expect(r.faltan[0].tareas.filter(t => t.dia === 'viernes').length).toBeGreaterThan(0);
   });
 
+  it('BUG evitado: conserva recados con el mismo título en otros días o a otra hora', () => {
+    const s = semana();
+    s.schedule.martes.tasks.push({ id: 'm1', text: 'Logística Preparación - Recoger cajas', timeFrame: '09:00 - 10:00' });
+    const recado = (id, fecha, hora) => ({ id, fecha, hora, titulo: 'Recoger cajas', tipo: 'recogida' });
+    const apuntes = [recado('r1', '2026-10-06', '09:00'), recado('r2', '2026-10-06', '11:00'), recado('r3', '2026-10-08', '11:00')];
+    const opciones = { equipo: EQUIPO, ahora: AHORA };
+    const r = eventosQueFaltan(s, apuntes, opciones);
+    expect(r.faltan.map(e => e.tareas.map(t => [t.dia, t.tarea.timeFrame]))).toEqual([
+      [['martes', '11:00 - 12:00']], [['jueves', '11:00 - 12:00']],
+    ]);
+    const guardada = anadirAlPlanning(s, r.faltan.flatMap(e => e.tareas), r.faltan);
+    expect(eventosQueFaltan(guardada, apuntes, opciones).faltan).toEqual([]);
+  });
+
+  it('BUG evitado: un nombre que empieza por otro no oculta un evento distinto', () => {
+    const s = semana();
+    s.events = [{ name: 'Boda Ana', pax: 40 }];
+    const apuntes = [
+      { id: 'b1', fecha: '2026-10-08', tipo: 'boda', titulo: 'Boda Anabel', pax: 60 },
+      { id: 'b2', fecha: '2026-10-08', tipo: 'boda', titulo: 'Boda Anabela', pax: 60 },
+    ];
+    const r = eventosQueFaltan(s, apuntes, { equipo: EQUIPO, ahora: AHORA });
+    expect(r.faltan.map(e => e.nombre)).toEqual(['Boda Anabel', 'Boda Anabela']);
+  });
+
   it('BUG evitado: la limpieza del vehículo no equivale al servicio de rodaje de ese día', () => {
     const s = semana();
     s.schedule.viernes.tasks.push({ id: 'v1', text: 'Produ Faro - Limpieza del vehículo', timeFrame: '09:00 - 09:30', event: 'Produ Faro' });

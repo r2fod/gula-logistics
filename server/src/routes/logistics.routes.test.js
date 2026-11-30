@@ -197,6 +197,15 @@ describe('PATCH /api/logistics/weeks/:weekId/tasks (marcar UNA tarea)', () => {
     expect(LogisticsWeek.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it('BUG evitado: el cierre diferido respeta una tarea reabierta', async () => {
+    LogisticsWeek.findOne.mockResolvedValue({ weekId: 'week_3', sundayMonday: { tasks: [{ text: 'Recogida', completed: false, reopened: true }] } });
+    const res = await request(buildApp()).patch('/api/logistics/weeks/week_3/tasks')
+      .send({ dayKey: 'domingo', taskIndex: 0, completed: true, reopened: false, respetarReapertura: true });
+    expect(res.status).toBe(200);
+    expect(res.body.unchanged).toBe(true);
+    expect(LogisticsWeek.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
   it('desmarcar a propósito guarda reopened:true (el reloj ya no la vuelve a marcar) y marcar lo quita', async () => {
     LogisticsWeek.findOne.mockResolvedValue({
       weekId: 'week_3',

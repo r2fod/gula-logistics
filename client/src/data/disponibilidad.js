@@ -85,15 +85,22 @@ export const restriccionesDe = (semana) => (Array.isArray(semana?.meta?.disponib
 // La restricción que impide a `persona` hacer una tarea de `dia` de `ini` a `fin`
 // (minutos desde las 00:00 de ese día; `fin` puede pasar de 1440), o null.
 export function restriccionQueBloquea(restricciones = [], persona, dia, ini, fin) {
+  const siguiente = DIAS_SEMANA.indexOf(dia) + 1;
   for (const r of restricciones) {
+    // Tras el lunes de cola solo aplican las reglas fijas del martes siguiente.
+    const trasMedianoche = fin > 1440 && siguiente > 0
+      && r.dia === DIAS_SEMANA[siguiente % DIAS_SEMANA.length]
+      && (siguiente < DIAS_SEMANA.length || r.fija);
     // Su nombre o su nombre seguido de más; no "lo contiene" ("Ana no puede" bloqueaba a Mariana).
-    if (parecidoNombre(r.persona, persona) < 2 || (r.dia !== 'semana' && r.dia !== dia)) continue;
+    if ((!trasMedianoche && r.dia !== 'semana' && r.dia !== dia) || parecidoNombre(r.persona, persona) < 2) continue;
     if (r.tipo !== 'solo') return r;
     const desde = aMinutos(r.desde);
     let hasta = aMinutos(r.hasta);
     if (desde === null || hasta === null) continue;
     if (hasta <= desde) hasta += 1440;
-    if (ini < desde || fin > hasta) return r;
+    const inicioDelTramo = trasMedianoche ? 0 : ini;
+    const finDelTramo = trasMedianoche ? fin - 1440 : fin;
+    if (inicioDelTramo < desde || finDelTramo > hasta) return r;
   }
   return null;
 }

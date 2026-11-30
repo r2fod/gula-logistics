@@ -68,12 +68,13 @@ describe('PUT /api/balances/:id (actualización parcial de saldo)', () => {
     const res = await request(app)
       .put('/api/balances/eva')
       .set('Authorization', adminAuthHeader())
-      .send({ breakdown: [{ concept: 'x', amount: 70, isPositive: true }], currentBalance: 70 });
+      .send({ revisionSaldo: null, breakdown: [{ concept: 'x', amount: 70, isPositive: true }], currentBalance: 70 });
 
     expect(res.status).toBe(200);
     expect(WorkerBalance.findOneAndUpdate).toHaveBeenCalledWith(
-      { id: 'eva' },
+      { id: 'eva', revisionSaldo: { $exists: false } },
       expect.objectContaining({
+        $inc: { revisionSaldo: 1 },
         $set: { breakdown: [{ concept: 'x', amount: 70, isPositive: true }], currentBalance: 70 },
         $setOnInsert: { id: 'eva' }
       }),
@@ -117,6 +118,22 @@ describe('PUT /api/balances/:id — dinero: validación, saldo calculado en el s
     WorkerBalance.findOneAndUpdate.mockResolvedValue({ id: 'eva' });
   });
 
+  it('BUG evitado: una lista abierta antes de otro pago devuelve 409 sin tocar los apuntes', async () => {
+    WorkerBalance.findOne.mockResolvedValue({ revisionSaldo: 2, breakdown: [apunte({ tipo: 'pago', amount: -10 })] });
+    const r = await guardar({ revisionSaldo: 1, breakdown: [apunte()] });
+    expect(r.status).toBe(409);
+    expect(WorkerBalance.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('una ficha existente requiere revisión, también si todavía no se guardó su primera revisión', async () => {
+    WorkerBalance.findOne.mockResolvedValue({ breakdown: [apunte()] });
+    expect((await guardar({ breakdown: [] })).status).toBe(409);
+    expect((await guardar({ revisionSaldo: null, breakdown: [] })).status).toBe(409);
+    expect((await guardar({ revisionSaldo: '0', breakdown: [] })).status).toBe(400);
+    expect(WorkerBalance.findOneAndUpdate).not.toHaveBeenCalled();
+    expect((await guardar({ revisionSaldo: 0, breakdown: [] })).status).toBe(200);
+  });
+
   it('rechaza (400) importes que no son números finitos o desorbitados, y conceptos vacíos, sin escribir', async () => {
     for (const malo of [apunte({ amount: 'diez' }), apunte({ amount: null }), apunte({ amount: 1e9 }), apunte({ concept: '   ' }), apunte({ concept: 5 }), 'texto']) {
       const r = await guardar({ breakdown: [malo] });
@@ -133,7 +150,7 @@ describe('PUT /api/balances/:id — dinero: validación, saldo calculado en el s
   });
 
   it('BUG evitado: el saldo lo calcula el servidor con los apuntes (no se fía del currentBalance del navegador) y al céntimo', async () => {
-    const r = await guardar({ breakdown: [apunte({ amount: 0.1 }), apunte({ amount: 0.2 }), apunte({ amount: -5.006, tipo: 'pago' })], currentBalance: 99999 });
+    const r = await guardar({ revisionSaldo: null, breakdown: [apunte({ amount: 0.1 }), apunte({ amount: 0.2 }), apunte({ amount: -5.006, tipo: 'pago' })], currentBalance: 99999 });
     expect(r.status).toBe(200);
     const [, update] = WorkerBalance.findOneAndUpdate.mock.calls[0];
     expect(update.$set.currentBalance).toBe(-4.71); // 0,10 + 0,20 − 5,01 (cada importe al céntimo)
@@ -151,7 +168,7 @@ describe('PUT /api/balances/:id — dinero: validación, saldo calculado en el s
   });
 
   it('un apunte antiguo con campos null (date, tipo…) se acepta y se limpia, no bloquea el guardado de la ficha', async () => {
-    const r = await guardar({ breakdown: [apunte({ date: null, tipo: null, timestamp: null, isPositive: null, horasBolsa: null })] });
+    const r = await guardar({ revisionSaldo: null, breakdown: [apunte({ date: null, tipo: null, timestamp: null, isPositive: null, horasBolsa: null })] });
     expect(r.status).toBe(200);
     expect(WorkerBalance.findOneAndUpdate.mock.calls[0][1].$set.breakdown).toEqual([{ concept: 'Transporte', amount: 10 }]);
   });
@@ -159,17 +176,17 @@ describe('PUT /api/balances/:id — dinero: validación, saldo calculado en el s
   it('BUG evitado: si la ficha cambió entre leerla y guardarla (otro admin), 409 y no se pisa; la escritura va filtrada por su versión', async () => {
     WorkerBalance.findOne.mockResolvedValue({ breakdown: [apunte()], updatedAt: new Date('2026-11-01T10:00:00Z') });
     WorkerBalance.findOneAndUpdate.mockResolvedValue(null);
-    const r = await guardar({ breakdown: [apunte(), apunte({ amount: 5 })] });
+    const r = await guardar({ revisionSaldo: 0, breakdown: [apunte(), apunte({ amount: 5 })] });
     expect(r.status).toBe(409);
     const [filtro, , opciones] = WorkerBalance.findOneAndUpdate.mock.calls[0];
-    expect(filtro).toEqual({ id: 'eva', updatedAt: new Date('2026-11-01T10:00:00Z') });
+    expect(filtro).toEqual({ id: 'eva', revisionSaldo: { $in: [0, null] } });
     expect(opciones.upsert).toBeFalsy(); // existe: nunca se intenta crear otra con el mismo id
   });
 
   it('la línea «Valor Acumulado Horas Bolsa» que se sustituye en cada turno no llena el rastro', async () => {
     WorkerBalance.findOne.mockResolvedValue({ breakdown: [{ concept: 'Valor Acumulado Horas Bolsa (6h a 8€/h)', amount: 48 }], updatedAt: new Date() });
     WorkerBalance.findOneAndUpdate.mockResolvedValue({ id: 'eva' });
-    await guardar({ breakdown: [{ concept: 'Valor Acumulado Horas Bolsa (9h a 8€/h)', amount: 72 }] });
+    await guardar({ revisionSaldo: 0, breakdown: [{ concept: 'Valor Acumulado Horas Bolsa (9h a 8€/h)', amount: 72 }] });
     expect(WorkerBalance.findOneAndUpdate.mock.calls[0][1].$push).toBeUndefined();
   });
 
@@ -177,11 +194,11 @@ describe('PUT /api/balances/:id — dinero: validación, saldo calculado en el s
     const pago = { concept: 'Efectivo', amount: -100, date: '2026-10-13', tipo: 'pago' };
     WorkerBalance.findOne.mockResolvedValue({ breakdown: [apunte(), pago], updatedAt: new Date('2026-11-01T10:00:00Z') });
 
-    await guardar({ breakdown: [apunte(), { ...pago, date: '2026-10-14' }] });
+    await guardar({ revisionSaldo: 0, breakdown: [apunte(), { ...pago, date: '2026-10-14' }] });
     expect(WorkerBalance.findOneAndUpdate.mock.calls[0][1].$push).toBeUndefined();
 
     WorkerBalance.findOneAndUpdate.mockClear();
-    await guardar({ breakdown: [apunte()] });
+    await guardar({ revisionSaldo: 0, breakdown: [apunte()] });
     const [, update] = WorkerBalance.findOneAndUpdate.mock.calls[0];
     expect(update.$push.apuntesBorrados.$each).toEqual([expect.objectContaining({ concept: 'Efectivo', amount: -100, tipo: 'pago', borradoEn: expect.any(String) })]);
     expect(update.$push.apuntesBorrados.$slice).toBe(-200);

@@ -19,8 +19,7 @@ const PRODU = { id: 'p', fecha: '2026-10-08', tipo: 'produccion', titulo: 'Produ
 
 afterEach(cleanup);
 
-const pintar = (leerApuntes) => {
-  const onGuardar = vi.fn();
+const pintar = (leerApuntes, onGuardar = vi.fn().mockResolvedValue({ success: true })) => {
   render(<ActualizarDesdeCalendario semana={semana} equipo={EQUIPO} onGuardar={onGuardar} leerApuntes={leerApuntes} />);
   fireEvent.click(screen.getByRole('button', { name: /Actualizar desde calendario/ }));
   return onGuardar;
@@ -84,6 +83,25 @@ describe('ActualizarDesdeCalendario', () => {
     const onGuardar = pintar(vi.fn().mockResolvedValue({ configurado: true, apuntes: [] }));
     expect(await screen.findByRole('status')).toHaveTextContent('El planning ya tiene todos los eventos y recados del calendario de esta semana.');
     expect(onGuardar).not.toHaveBeenCalled();
+  });
+
+  it('BUG evitado: espera confirmación y permite reintentar con la misma selección si falla', async () => {
+    let responder;
+    const guardar = vi.fn()
+      .mockImplementationOnce(() => new Promise(resolve => { responder = resolve; }))
+      .mockResolvedValueOnce({ success: true });
+    pintar(vi.fn().mockResolvedValue({ configurado: true, apuntes: [PRODU] }), guardar);
+    await screen.findByText('Produ Faro');
+    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Añadir \d+ tareas al planning/ }));
+    expect(screen.getByRole('button', { name: /Guardando/ })).toBeDisabled();
+    expect(screen.queryByText(/Añadidas .* tareas de Produ Faro/)).not.toBeInTheDocument();
+    responder(null);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo guardar');
+    expect(screen.getAllByRole('checkbox')[0]).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: /Añadir \d+ tareas al planning/ }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/Añadidas .* tareas de Produ Faro/);
+    expect(guardar.mock.calls[0]).toEqual(guardar.mock.calls[1]);
   });
 
   it('sin el calendario configurado o con error, lo explica', async () => {

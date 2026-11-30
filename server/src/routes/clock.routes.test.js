@@ -41,6 +41,23 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('POST /api/clock', () => {
+  it('BUG evitado: si Mongo se desconecta durante el fichaje, devuelve 503 para que el móvil reintente', async () => {
+    vi.stubEnv('MONGODB_URI', 'mongodb://localhost/pruebas');
+    try {
+      TeamRoster.findOne.mockImplementationOnce(async () => {
+        mongoose.connection.readyState = 0;
+        return { workers: [{ name: 'Ana' }] };
+      });
+      const res = await request(buildApp()).post('/api/clock')
+        .send({ id: 'caida', workerName: 'Ana', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z' });
+
+      expect(res.status).toBe(503);
+      expect(ClockEntry.create).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('crea un fichaje nuevo normal', async () => {
     ClockEntry.create.mockResolvedValue({ id: '123', workerName: 'Carlos', type: 'entrada' });
     const app = buildApp();

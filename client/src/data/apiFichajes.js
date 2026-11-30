@@ -2,6 +2,7 @@
 // sin cobertura esperan aquí hasta que el servidor los confirma).
 import { API_BASE, fetchConLimite } from './servidor';
 import { authHeaders, tokenTrabajador } from './accesos';
+import { patchTaskCompletionInAPI } from './colaTareas';
 
 // Con qué se piden los fichajes: la sesión (admin o socias) y, si se sabe de quién es
 // este móvil, su enlace personal. Cuando el admin exige el enlace, el servidor solo da
@@ -40,14 +41,17 @@ export async function fetchClockEntriesFromAPI(trabajador = null) {
       // lista de Mongo (que todavía no incluye ese fichaje) y lo borraba
       // sin dejar rastro, tanto del estado como del propio localStorage.
       const pendingAll = getPendingClockEntries();
-      const pending = pendingAll.filter(p => !data.some(d => d.id === p.id));
+      const pendientesSinConfirmar = pendingAll.filter(p => !data.some(d => d.id === p.id));
+      // Si queda una marca de tarea vinculada, el reintento idempotente termina el flujo.
+      const pending = pendingAll.filter(p => p.tareaAlConfirmar || pendientesSinConfirmar.includes(p));
       if (pending.length !== pendingAll.length) {
         // Alguno de los pendientes ya está confirmado en el servidor
         // (llegó por otra vía, ej. retryPendingClockEntries) — sacarlo de
         // la cola para no reintentarlo de más.
         setPendingClockEntries(pending);
       }
-      const merged = pending.length > 0 ? [...data, ...pending] : data;
+      const merged = pendientesSinConfirmar.length
+        ? [...data, ...pendientesSinConfirmar.map(soloFichaje)] : data;
       localStorage.setItem('gula_clock_entries_v1', JSON.stringify(merged));
       return merged;
     }
@@ -99,6 +103,33 @@ export function guardarCopiaFichajes(fichajes) {
 // SOBRESCRIBÍA tanto el estado como el propio localStorage con ella. Esta
 // cola aparte + retryPendingClockEntries() es lo que evita perderlos.
 const PENDING_CLOCK_SYNC_KEY = 'gula_pending_clock_sync_v1';
+const CAMBIO_COLA = 'gula:cambio-cola-fichajes';
+const enviando = new Set();
+const rechazados = new Set();
+const avisarCambio = () => window.dispatchEvent(new Event(CAMBIO_COLA));
+
+function soloFichaje(pendiente) {
+  const entry = { ...pendiente };
+  delete entry.tareaAlConfirmar;
+  return entry;
+}
+
+export function observarColaFichajes(actualizar) {
+  const alCambiarAlmacenamiento = (evento) => {
+    if (!evento.key || evento.key === PENDING_CLOCK_SYNC_KEY) actualizar();
+  };
+  window.addEventListener(CAMBIO_COLA, actualizar);
+  window.addEventListener('storage', alCambiarAlmacenamiento);
+  return () => {
+    window.removeEventListener(CAMBIO_COLA, actualizar);
+    window.removeEventListener('storage', alCambiarAlmacenamiento);
+  };
+}
+
+export const estadosDeEnvioFichajes = () => JSON.stringify({
+  pendientes: [...new Set([...enviando, ...getPendingClockEntries().map(e => e.id)])],
+  rechazados: [...rechazados],
+});
 
 function getPendingClockEntries() {
   try {
@@ -112,6 +143,7 @@ function getPendingClockEntries() {
 function setPendingClockEntries(list) {
   try {
     localStorage.setItem(PENDING_CLOCK_SYNC_KEY, JSON.stringify(list));
+    avisarCambio();
   } catch (e) {
     console.error(e);
   }
@@ -120,7 +152,7 @@ function setPendingClockEntries(list) {
 // Fichajes todavía sin confirmar que hay que fusionar con lo que traiga el
 // servidor (en vez de dejar que el poll los borre). Ver App.jsx.
 export function getPendingClockEntriesSnapshot() {
-  return getPendingClockEntries();
+  return getPendingClockEntries().map(soloFichaje);
 }
 
 /**
@@ -146,7 +178,19 @@ async function rechazoDefinitivo(res) {
   return datos.error || `El servidor no lo acepta (HTTP ${res.status}).`;
 }
 
-export async function saveClockEntryToAPI(entry) {
+export async function saveClockEntryToAPI(entry, tareaAlConfirmar = null) {
+  enviando.add(entry.id);
+  rechazados.delete(entry.id);
+  avisarCambio();
+  try {
+    return await enviarFichaje(entry, tareaAlConfirmar);
+  } finally {
+    enviando.delete(entry.id);
+    avisarCambio();
+  }
+}
+
+async function enviarFichaje(entry, tareaAlConfirmar) {
   try {
     const res = await fetchConLimite(`${API_BASE}/clock`, {
       method: 'POST',
@@ -156,7 +200,10 @@ export async function saveClockEntryToAPI(entry) {
     // Antes solo el 401: un 400 se encolaba como si no hubiera red y el fichaje se veía
     // hecho en el móvil sin llegar nunca al servidor.
     const motivo = await rechazoDefinitivo(res);
-    if (motivo) return { rechazado: motivo };
+    if (motivo) {
+      rechazados.add(entry.id);
+      return { rechazado: motivo };
+    }
     if (res.ok) {
       // Por si este fichaje ya estaba en la cola de una sesión/pestaña
       // anterior y ahora se guarda por la vía normal.
@@ -168,7 +215,7 @@ export async function saveClockEntryToAPI(entry) {
   }
   const pending = getPendingClockEntries();
   if (!pending.some(e => e.id === entry.id)) {
-    setPendingClockEntries([...pending, entry]);
+    setPendingClockEntries([...pending, tareaAlConfirmar?.weekId ? { ...entry, tareaAlConfirmar } : entry]);
   }
   return null;
 }
@@ -186,7 +233,8 @@ export async function retryPendingClockEntries() {
 
   const synced = [];
   const fuera = new Set(); // guardados o rechazados para siempre
-  for (const entry of pending) {
+  for (const pendiente of pending) {
+    const entry = soloFichaje(pendiente);
     try {
       const res = await fetchConLimite(`${API_BASE}/clock`, {
         method: 'POST',
@@ -194,6 +242,11 @@ export async function retryPendingClockEntries() {
         body: JSON.stringify(entry)
       });
       if (res.ok) {
+        const tarea = pendiente.tareaAlConfirmar;
+        if (tarea) {
+          await patchTaskCompletionInAPI(tarea.weekId, tarea.dayKey, tarea.taskIndex, true, false, entry.timestamp,
+            { id: tarea.taskId, text: tarea.taskText }, true);
+        }
         synced.push(entry);
         fuera.add(entry.id);
       } else if (res.status !== 401 && await rechazoDefinitivo(res)) {
@@ -202,6 +255,7 @@ export async function retryPendingClockEntries() {
         // Un 401 por falta del enlace NO: tras anular los enlaces, en cuanto la persona
         // abre el nuevo este reintento ya lo lleva y entra (se perdería su salida).
         console.warn('Fichaje pendiente rechazado por el servidor, sale de la cola:', entry.id);
+        rechazados.add(entry.id);
         fuera.add(entry.id);
       }
     } catch { /* sigue en la cola */ }

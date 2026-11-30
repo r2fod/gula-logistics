@@ -8,6 +8,7 @@ import { validarApuntes, saldoDeApuntes, apuntesQuitados, hayClavesPeligrosas, s
 const router = express.Router();
 
 let memoryBalancesData = { ...initialBalancesData };
+const conflictoDeSaldo = res => res.status(409).json({ error: 'Esta ficha de Saldos ha cambiado. Recarga y repite el cambio.' });
 
 // GET /api/balances - Saldos y acuerdos de cada persona (dinero): solo admin o
 // enlace de socias. Antes era público: cualquiera con la URL de la API los leía.
@@ -15,17 +16,16 @@ router.get('/', requireLectura, async (req, res) => {
   try {
     if (mongoose.connection.readyState === 1) {
       const dbWorkers = await WorkerBalance.find({}, '-apuntesBorrados').sort({ createdAt: 1 });
-      if (dbWorkers && dbWorkers.length > 0) {
-        return res.json({
-          lastUpdated: new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }),
-          workers: dbWorkers
-        });
-      }
+      return res.json({
+        lastUpdated: new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }),
+        workers: dbWorkers
+      });
     }
+    if (process.env.MONGODB_URI) return res.status(503).json({ error: 'Base de datos no disponible' });
     return res.json(memoryBalancesData);
   } catch (error) {
     console.error('Error al obtener saldos:', error);
-    return res.json(memoryBalancesData);
+    return res.status(503).json({ error: 'No se pudieron leer los saldos' });
   }
 });
 
@@ -73,18 +73,26 @@ router.put('/:id', requireAdmin, async (req, res) => {
       updatePayload.currentBalance = saldoDeApuntes(apuntes);
     }
 
+    const cambiaSaldo = apuntes !== null || updatePayload.purseInfo !== undefined;
+    const revision = req.body.revisionSaldo;
+    if (cambiaSaldo && revision === undefined) return conflictoDeSaldo(res);
+    if (cambiaSaldo && revision !== null && (!Number.isSafeInteger(revision) || revision < 0)) {
+      return res.status(400).json({ error: 'Revisión de saldo no válida' });
+    }
+    const coincide = anterior => revision === (anterior ? anterior.revisionSaldo ?? 0 : null);
+
     if (mongoose.connection.readyState === 1) {
       const actualizacion = { $set: updatePayload, $setOnInsert: { id } };
       let filtro = { id };
       let existe = false;
-      if (apuntes) {
+      if (cambiaSaldo) {
         const anterior = await WorkerBalance.findOne({ id });
+        if (!coincide(anterior)) return conflictoDeSaldo(res);
         existe = !!anterior;
-        // Solo se guarda si la ficha sigue como se leyó: si otro admin guardó entre medias,
-        // este guardado le pisaría su cambio (409, como las semanas).
-        if (anterior?.updatedAt) filtro = { id, updatedAt: anterior.updatedAt };
-        // Rastro de lo que se quita (un pago borrado ya no desaparece sin más).
-        const quitados = apuntesQuitados(anterior?.breakdown, apuntes);
+        // Las fichas anteriores a este control empiezan en cero sin migrar los datos.
+        filtro = { id, revisionSaldo: existe ? (revision === 0 ? { $in: [0, null] } : revision) : { $exists: false } };
+        actualizacion.$inc = { revisionSaldo: 1 };
+        const quitados = apuntes ? apuntesQuitados(anterior?.breakdown, apuntes) : [];
         if (quitados.length) {
           const borradoEn = new Date().toISOString();
           actualizacion.$push = { apuntesBorrados: {
@@ -94,19 +102,21 @@ router.put('/:id', requireAdmin, async (req, res) => {
         }
       }
       const updatedDoc = await WorkerBalance.findOneAndUpdate(filtro, actualizacion, { new: true, upsert: !existe });
-      if (!updatedDoc) return res.status(409).json({ error: 'Esta ficha ha cambiado mientras se guardaba. Recarga y repite el cambio.' });
+      if (!updatedDoc) return conflictoDeSaldo(res);
       return res.json(updatedDoc);
     }
 
+    if (process.env.MONGODB_URI) return res.status(503).json({ error: 'Base de datos no disponible' });
     const idx = memoryBalancesData.workers.findIndex(w => w.id === id);
-    if (idx !== -1) {
-      memoryBalancesData.workers[idx] = { ...memoryBalancesData.workers[idx], ...updatePayload };
-      return res.json(memoryBalancesData.workers[idx]);
-    } else {
-      memoryBalancesData.workers.push({ id, ...updatePayload });
-      return res.json({ id, ...updatePayload });
-    }
+    const anterior = memoryBalancesData.workers[idx];
+    if (cambiaSaldo && !coincide(anterior)) return conflictoDeSaldo(res);
+    const ficha = { ...anterior, id, ...updatePayload, revisionSaldo: (anterior?.revisionSaldo ?? 0) + Number(cambiaSaldo) };
+    memoryBalancesData = { ...memoryBalancesData, workers: anterior
+      ? memoryBalancesData.workers.map(w => w.id === id ? ficha : w)
+      : [...memoryBalancesData.workers, ficha] };
+    return res.json(ficha);
   } catch (error) {
+    if (error.code === 11000) return conflictoDeSaldo(res);
     console.error('Error al actualizar saldo:', error);
     return res.status(500).json({ error: error.message });
   }

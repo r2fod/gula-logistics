@@ -59,8 +59,11 @@ export function useBalances(workersList, setWorkersList) {
     localStorage.setItem(BALANCES_CACHE_KEY, JSON.stringify(updatedBalances));
 
     // 3. Persist to API so it doesn't get wiped by fetchBalancesFromAPI
-    saveWorkerBalanceToAPI(newBalanceProfile.id, newBalanceProfile).catch(err => {
-      console.warn("Failed to persist new worker balance to API", err);
+    saveWorkerBalanceToAPI(newBalanceProfile.id, { ...newBalanceProfile, revisionSaldo: null }).then(ficha => {
+      if (!ficha || ficha.conflicto) return;
+      setBalancesData(datos => ({
+        ...datos, workers: datos.workers.map(w => w.id === ficha.id && w.revisionSaldo == null ? ficha : w),
+      }));
     });
 
     // 4. Update the centralized roster in the database

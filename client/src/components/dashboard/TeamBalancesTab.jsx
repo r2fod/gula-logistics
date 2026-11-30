@@ -169,8 +169,7 @@ export default function TeamBalancesTab({
         const newBreakdown = [...(worker.breakdown || []), newItem];
         const newBalance = saldoDeApuntes(newBreakdown);
 
-        await persistWorkerBalance(worker.id, { breakdown: newBreakdown, currentBalance: newBalance });
-        resetAddConceptForm();
+        if (await persistWorkerBalance(worker.id, { breakdown: newBreakdown, currentBalance: newBalance }, worker)) resetAddConceptForm();
         return;
       }
 
@@ -229,8 +228,7 @@ export default function TeamBalancesTab({
       updates.breakdown = newBreakdown;
       updates.currentBalance = saldoDeApuntes(newBreakdown);
 
-      await persistWorkerBalance(worker.id, updates);
-      resetAddConceptForm();
+      if (await persistWorkerBalance(worker.id, updates, worker)) resetAddConceptForm();
     } finally {
       setSavingBalanceId(null);
     }
@@ -241,7 +239,7 @@ export default function TeamBalancesTab({
   const handleGuardarMesesBolsa = async (worker, { desde, hasta }) => {
     setSavingBalanceId(worker.id);
     try {
-      const guardado = await persistWorkerBalance(worker.id, { purseInfo: { ...worker.purseInfo, desde, hasta } });
+      const guardado = await persistWorkerBalance(worker.id, { purseInfo: { ...worker.purseInfo, desde, hasta } }, worker);
       if (guardado && (guardado.purseInfo?.desde || '') !== desde) {
         await alert('El servidor todavía no guarda los meses de la bolsa (se está actualizando). Vuelve a guardarlos dentro de un rato.', { type: 'warning' });
       }
@@ -263,8 +261,7 @@ export default function TeamBalancesTab({
       const newBreakdown = [...(worker.breakdown || []), newItem];
       const newBalance = saldoDeApuntes(newBreakdown);
 
-      await persistWorkerBalance(worker.id, { breakdown: newBreakdown, currentBalance: newBalance });
-      resetAddConceptForm();
+      if (await persistWorkerBalance(worker.id, { breakdown: newBreakdown, currentBalance: newBalance }, worker)) resetAddConceptForm();
     } finally {
       setSavingBalanceId(null);
     }
@@ -275,7 +272,7 @@ export default function TeamBalancesTab({
   const handleFecharConcepto = async (worker, idx, fecha) => {
     setSavingBalanceId(worker.id);
     try {
-      await persistWorkerBalance(worker.id, { breakdown: (worker.breakdown || []).map((it, i) => (i === idx ? conFecha(it, fecha) : it)) });
+      await persistWorkerBalance(worker.id, { breakdown: (worker.breakdown || []).map((it, i) => (i === idx ? conFecha(it, fecha) : it)) }, worker);
     } finally {
       setSavingBalanceId(null);
     }
@@ -308,7 +305,7 @@ export default function TeamBalancesTab({
         };
       }
 
-      await persistWorkerBalance(worker.id, updates);
+      await persistWorkerBalance(worker.id, updates, worker);
     } finally {
       setSavingBalanceId(null);
     }

@@ -33,6 +33,13 @@ describe('disponibilidad', () => {
     expect(limitesDe({})).toEqual({ maxHorasDia: 9, descansoMinHoras: 12 });
     expect(limitesDe({ meta: { limites: { maxHorasDia: 10, descansoMinHoras: 'x' } } })).toEqual({ maxHorasDia: 10, descansoMinHoras: 12 });
   });
+
+  it('BUG evitado: una franja nocturna respeta la disponibilidad de ambos días', () => {
+    const viernes = r({ persona: 'Ana', dia: 'viernes', tipo: 'solo', desde: '22:00', hasta: '03:00' });
+    const sabado = r({ persona: 'Ana', dia: 'sabado', tipo: 'solo', desde: '00:00', hasta: '01:00' });
+    expect(restriccionQueBloquea([viernes, sabado], 'Ana', 'viernes', 1380, 1500)).toBeNull();
+    expect(restriccionQueBloquea([viernes, sabado], 'Ana', 'viernes', 1380, 1560)).toBe(sabado);
+  });
 });
 
 describe('asignarEquipo', () => {
@@ -55,6 +62,27 @@ describe('asignarEquipo', () => {
     const tareas = [t('j', 'jueves', 9, 11, 1, conductores)];
     const { asignados } = asignarEquipo({ tareas, equipo, restricciones: [r({ persona: 'Ana', dia: 'jueves', tipo: 'no' })] });
     expect(asignados.j).toEqual(['Luis']);
+  });
+
+  it('BUG evitado: el reparto respeta vacaciones y descansos tras la medianoche', () => {
+    const tareas = [t('cierre', 'viernes', 23, 26, 1, conductores)];
+    const restricciones = [r({ persona: 'Ana', dia: 'sabado', tipo: 'descansa' })];
+    const vacaciones = [{ nombre: 'Ana', desde: '2026-09-26', hasta: '2026-09-26' }];
+    const fechas = { viernes: '2026-09-25', sabado: '2026-09-26' };
+    expect(asignarEquipo({ tareas, equipo, restricciones }).asignados.cierre).toEqual(['Luis']);
+    expect(asignarEquipo({ tareas, equipo, vacaciones, fechas }).asignados.cierre).toEqual(['Luis']);
+    const hastaMedianoche = [t('cierre', 'viernes', 23, 24, 1, conductores)];
+    expect(asignarEquipo({ tareas: hastaMedianoche, equipo, restricciones, vacaciones, fechas }).asignados.cierre).toEqual(['Ana']);
+  });
+
+  it('BUG evitado: la madrugada del lunes de cola cae en el martes siguiente', () => {
+    const tareas = [t('cierre', 'lunes', 23, 26, 1, conductores)];
+    const fechas = { martes: '2026-09-22', lunes: '2026-09-28' };
+    const martes = r({ persona: 'Ana', dia: 'martes', tipo: 'no' });
+    const vacaciones = [{ nombre: 'Ana', desde: '2026-09-29', hasta: '2026-09-29' }];
+    expect(asignarEquipo({ tareas, equipo, restricciones: [martes], fechas }).asignados.cierre).toEqual(['Ana']);
+    expect(asignarEquipo({ tareas, equipo, restricciones: [{ ...martes, fija: true }], fechas }).asignados.cierre).toEqual(['Luis']);
+    expect(asignarEquipo({ tareas, equipo, vacaciones, fechas }).asignados.cierre).toEqual(['Luis']);
   });
 
   it('nadie en dos sitios a la vez, y avisa si no hay gente suficiente', () => {
@@ -137,6 +165,16 @@ describe('reajustarSemana', () => {
   it('revisarPlanning avisa de quien tiene tareas un día que no puede', () => {
     const avisos = revisarPlanning(semana(), { restricciones: [r({ persona: 'Ana', dia: 'jueves', tipo: 'no' })] });
     expect(avisos[0]).toBe('Jueves: Boda X - Recogida y vuelta a base — Ana, pero no puede el jueves.');
+  });
+
+  it('BUG evitado: la revisión y el reajuste respetan la disponibilidad tras medianoche', () => {
+    const base = semana();
+    const plan = { ...base, schedule: { viernes: { tasks: [
+      { id: 'v1', text: 'Recogida y vuelta a base', timeFrame: '23:00 - 02:00', assigned: ['Ana'] },
+    ] } } };
+    const restricciones = [r({ persona: 'Ana', dia: 'sabado', tipo: 'no' })];
+    expect(revisarPlanning(plan, { restricciones })).toEqual(['Viernes: Recogida y vuelta a base — Ana, pero no puede el sábado.']);
+    expect(reajustarSemana(plan, { equipo, restricciones, ahora: antesDelJueves }).cambios[0]).toMatchObject({ sale: ['Ana'], entra: ['Luis'] });
   });
 });
 

@@ -154,8 +154,11 @@ router.get('/', async (req, res) => {
 router.post('/', limiteFichar, async (req, res) => {
   try {
     const newEntryData = { ...req.body };
+    const sinBase = () => process.env.MONGODB_URI && mongoose.connection.readyState !== 1;
+    const reintentar = () => res.status(503).json({ error: 'Base de datos no disponible, inténtalo en unos segundos' });
     const admin = await esAdminVigente(req);
     const { workers: equipo, tarifas } = await rosterGuardado();
+    if (sinBase()) return reintentar();
     const persona = equipo.find(w => plano(w.name) === plano(newEntryData.workerName)) || null;
     const motivo = motivoParaRechazar(newEntryData, admin, equipo, persona);
     if (motivo) return res.status(400).json({ error: motivo });
@@ -176,6 +179,7 @@ router.post('/', limiteFichar, async (req, res) => {
     delete newEntryData.revisado;
     // Si va firmado con su enlace lo decide el servidor, no lo que diga la petición.
     const firma = await firmaDelFichaje(req, newEntryData.workerName, equipo);
+    if (sinBase()) return reintentar();
     if (firma.exigido && !firma.firmado && !admin) {
       return res.status(401).json({ error: 'Para fichar usa tu enlace personal: pídeselo al administrador.', codigo: 'ENLACE_REQUERIDO' });
     }

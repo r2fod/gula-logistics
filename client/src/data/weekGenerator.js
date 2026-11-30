@@ -45,7 +45,6 @@ const MIN_INICIO = 6 * 60 + 30; // nadie empieza antes de las 06:30
 
 
 // ─── Horas ─────────────────────────────────────────────────────────────────
-const aMin = (hhmm) => Number(hhmm.slice(0, hhmm.indexOf(':'))) * 60 + Number(hhmm.slice(hhmm.indexOf(':') + 1));
 const hhmm = (min) => { const m = ((Math.round(min) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const redondear = (min) => Math.round(min / 30) * 30; // a medias horas
 const rango = (ini, fin) => `${hhmm(ini)} - ${hhmm(fin)}`;
@@ -61,6 +60,13 @@ export function nombreDeEvento(apunte) {
   t = t.replace(/\sY\s/g, ' y ');
   const prefijo = { boda: 'Boda', comunion: 'Comunión', cumpleanos: 'Cumpleaños', produccion: 'Producción' }[apunte.tipo] || 'Evento';
   return /^(boda|evento|comuni[oó]n|cumple\w*|produ\w*|rodaje)\b/i.test(t) ? t : `${prefijo} ${t}`;
+}
+
+// La abreviatura «Boda Ana» admite «Boda Ana y Luis», pero no «Boda Anabel».
+export function mismoEvento(a, b) {
+  const clave = (nombre) => plano(nombre).replace(/^(evento|boda|comunion|cumpleanos|produccion)\s+/, '').replace(/[?¿]/g, '').trim();
+  const [corto, largo] = [clave(a), clave(b)].sort((x, y) => x.length - y.length);
+  return !!corto && (corto === largo || (corto.length >= 3 && largo.startsWith(`${corto} y `)));
 }
 
 // ─── Lectura de los apuntes ────────────────────────────────────────────────
@@ -92,7 +98,7 @@ function extraerEventos(apuntes, inicio, fin) {
   const fusionados = [];
   for (const a of eventosBrutos) {
     const nombre = nombreDeEvento(a);
-    const previo = fusionados.find(e => e.fecha === a.fecha && (plano(e.nombre).startsWith(plano(nombre)) || plano(nombre).startsWith(plano(e.nombre))));
+    const previo = fusionados.find(e => e.fecha === a.fecha && e.tipo === a.tipo && mismoEvento(e.nombre, nombre));
     if (previo) {
       if (nombre.length > previo.nombre.length) previo.nombre = nombre;
       previo.pax = previo.pax ?? a.pax;
@@ -126,16 +132,17 @@ const esVehiculo = (titulo) => /\b(cami[oó]n|furgo(neta)?|van)\b/i.test(titulo)
 export const esAlquilerContinuo = (a) => a?.tipo === 'recogida' && !!a.hasta && esVehiculo(a.titulo);
 // El título de un recado sin su hora ni comas sueltas («Recoger mesas 18:00,» → «Recoger mesas»).
 export const tituloDeRecado = (titulo) => String(titulo || '').replace(/\b\d{1,2}:\d{2}\b/g, '').replace(/[,\s]+$/g, '').replace(/^\s*(?:a las\s*)?/i, '').trim();
+export const horaDeRecado = (a) => aMinutos(String(a.titulo || '').match(/\b\d{1,2}:\d{2}\b/)?.[0]) ?? aMinutos(a.hora);
+export const claveDeRecado = (a) => JSON.stringify([a.fecha, plano(tituloDeRecado(a.titulo)), horaDeRecado(a)]);
 
 function extraerAlquileres(apuntes, inicio, fin) {
   // Los alquileres continuos ("Camión X" con `hasta`) son disponibilidad, no tareas semanales.
   const tareas = apuntes
     .filter(a => a.tipo === 'recogida' && !esAlquilerContinuo(a) && a.fecha >= aIso(inicio) && a.fecha <= aIso(fin))
     .map(a => {
-      const h = a.titulo.match(/(\d{1,2}):(\d{2})/);
       const esDevolucion = /devolv|devoluc/i.test(a.titulo);
       const limpio = tituloDeRecado(a.titulo);
-      return { titulo: limpio, fecha: a.fecha, hora: h ? aMin(`${h[1]}:${h[2]}`) : null, esDevolucion };
+      return { titulo: limpio, fecha: a.fecha, hora: horaDeRecado(a), esDevolucion, claveOrigen: claveDeRecado(a) };
     });
 
   const mensualesMap = new Map();
@@ -409,7 +416,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     const accion = lista.map(x => x.titulo).filter(Boolean).join(' y ') || (r.esDevolucion ? 'Devolución de alquiler' : 'Recogida de alquiler');
     nueva({
       dia, ini, fin: ini + 60 + 30 * (lista.length - 1), evento: CAT_PREP, accion,
-      n: 1, pool: 'conductores', lugar: 'Por confirmar', extra: dia === 'lunes' ? { targetDay: 'Lunes' } : dia === 'domingo' ? { targetDay: 'Domingo' } : {},
+      n: 1, pool: 'conductores', lugar: 'Por confirmar', extra: { recadosCalendario: lista.map(x => x.claveOrigen) },
     });
   });
   // La devolución tras un evento: si hay alquiler recogido esta semana y no hay devolución apuntada, se avisa.
@@ -450,7 +457,9 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
       return;
     }
     // perfil y personas: para poder reajustarla luego sin adivinar quién puede hacerla.
-    const base = { text: escribirTexto(t), location: t.lugar, timeFrame: rango(t.ini, t.fin), mapsUrl: mapa(t.lugar), assigned: t.assigned, completed: false, event: t.evento, perfil: t.pool, personas: t.n, ...fechaServicio };
+    const base = { text: escribirTexto(t), location: t.lugar, timeFrame: rango(t.ini, t.fin), mapsUrl: mapa(t.lugar), assigned: t.assigned, completed: false, event: t.evento, perfil: t.pool, personas: t.n, ...fechaServicio,
+      ...(t.extra?.recadosCalendario && { recadosCalendario: t.extra.recadosCalendario }),
+    };
     if (t.dia === 'domingo' || t.dia === 'lunes') compartidas.push({ ...base, targetDay: t.extra?.targetDay || (t.dia === 'lunes' ? 'Lunes' : 'Domingo'), _dia: t.dia, _ini: t.ini });
     else if (schedule[t.dia]) schedule[t.dia].tasks.push({ ...base, _ini: t.ini });
   });

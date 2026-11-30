@@ -19,7 +19,11 @@ const montar = (fichajes, marcar) => {
 };
 
 describe('useClockings', () => {
-  beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); });
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    saveClockEntryToAPI.mockResolvedValue({ id: 'guardado' });
+  });
 
   it('BUG evitado: borrar varios seguidos los deja todos en la papelera (antes solo quedaba el último)', async () => {
     const { result } = montar([f('a'), f('b'), f('c')]);
@@ -50,12 +54,12 @@ describe('useClockings', () => {
     expect(result.current.clockEntries[0].revisado).toBe(true);
   });
 
-  it('BUG evitado: «Marcar como completada» (fichaje de tarea con su taskRef) marca la tarea en el planning (antes solo se guardaba el fichaje y la tarea seguía pendiente)', () => {
+  it('BUG evitado: «Marcar como completada» (fichaje de tarea con su taskRef) marca la tarea en el planning (antes solo se guardaba el fichaje y la tarea seguía pendiente)', async () => {
     const marcar = vi.fn();
     const { result } = montar([f('e', { taskName: 'JORNADA' })], marcar);
     const taskRef = { dayKey: 'miercoles', taskIndex: 1, weekId: 'week_1', taskId: 'mi2', taskText: 'Evento - Carga' };
     act(() => { result.current.handleClockEntryCreated(f('x', { type: 'fichaje', taskName: 'Evento - Carga', taskRef })); });
-    expect(marcar).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(marcar).toHaveBeenCalledTimes(1));
     expect(marcar).toHaveBeenCalledWith(taskRef);
   });
 
@@ -68,21 +72,21 @@ describe('useClockings', () => {
     expect(marcar).not.toHaveBeenCalled();
   });
 
-  it('al fichar la salida de un turno con su tarea (entrada con taskRef) se marca, como siempre', () => {
+  it('al fichar la salida de un turno con su tarea (entrada con taskRef) se marca, como siempre', async () => {
     const marcar = vi.fn();
     const taskRef = { dayKey: 'martes', taskIndex: 0, weekId: 'week_1', taskId: 'm1', taskText: 'Evento - Carga' };
     const { result } = montar([f('e', { taskRef })], marcar);
     act(() => { result.current.handleClockEntryCreated(f('s', { type: 'salida', timestamp: '2026-09-20T12:00:00.000Z' })); });
-    expect(marcar).toHaveBeenCalledWith(taskRef);
+    await waitFor(() => expect(marcar).toHaveBeenCalledWith(taskRef));
   });
 
-  it('BUG evitado: en StrictMode la salida marca su tarea UNA vez (antes se marcaba dentro del actualizador de estado, que React ejecuta dos veces)', () => {
+  it('BUG evitado: en StrictMode la salida marca su tarea UNA vez (antes se marcaba dentro del actualizador de estado, que React ejecuta dos veces)', async () => {
     const marcar = vi.fn();
     const taskRef = { dayKey: 'martes', taskIndex: 0, weekId: 'week_1', taskId: 'm1', taskText: 'Evento - Carga' };
     localStorage.setItem('gula_clock_entries_v1', JSON.stringify([f('e', { taskRef })]));
     const { result } = renderHook(() => useClockings(marcar), { reactStrictMode: true });
     act(() => { result.current.handleClockEntryCreated(f('s', { type: 'salida', timestamp: '2026-09-20T12:00:00.000Z' })); });
-    expect(marcar).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(marcar).toHaveBeenCalledTimes(1));
     expect(result.current.clockEntries.map(e => e.id)).toEqual(['e', 's']);
   });
 
@@ -100,6 +104,18 @@ describe('useClockings', () => {
     act(() => { result.current.handleClockEntryCreated(f('nuevo')); });
     expect(await screen.findByText(/No se ha fichado\. Para fichar usa tu enlace personal/)).toBeTruthy();
     expect(result.current.clockEntries).toEqual([]);
+  });
+
+  it('BUG evitado: una salida rechazada no completa su tarea en el cuadrante', async () => {
+    saveClockEntryToAPI.mockResolvedValueOnce({ rechazado: 'Para fichar usa tu enlace personal.' });
+    const marcar = vi.fn();
+    const taskRef = { dayKey: 'martes', taskIndex: 0, weekId: 'week_1', taskId: 'm1' };
+    const { result } = montar([f('entrada', { taskRef })], marcar);
+    act(() => { result.current.handleClockEntryCreated(f('salida', { type: 'salida' })); });
+
+    expect(await screen.findByText(/No se ha fichado/)).toBeTruthy();
+    expect(marcar).not.toHaveBeenCalled();
+    expect(result.current.clockEntries.map(e => e.id)).toEqual(['entrada']);
   });
 
   it('BUG evitado: editar un fichaje no le quita lo que la ventana de edición no toca (taskRef, firmado, revisado)', async () => {

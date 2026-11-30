@@ -45,7 +45,7 @@ export async function fetchBalancesFromAPI({ soloServidor = false } = {}) {
     }
     if (res.ok) {
       const data = await res.json();
-      if (hasRealBalancesData(data)) {
+      if (Array.isArray(data?.workers)) {
         try {
           localStorage.setItem(BALANCES_CACHE_KEY, JSON.stringify(data));
         } catch { /* sin almacenamiento (modo privado): se sigue sin él */ }
@@ -89,13 +89,9 @@ export async function saveWorkerBalanceToAPI(workerId, updatePayload) {
     if (res.ok) {
       return await res.json();
     }
+    if (res.status === 409) return { conflicto: true };
   } catch (err) {
     console.warn('Backend API worker balance update failed:', err.message);
   }
-  // null en vez de `updatePayload` echoado: quien llama (persistWorkerBalance
-  // en PartnerDashboardView.jsx) ya actualiza el estado local de forma
-  // optimista ANTES de llamar a esto — sin una señal clara de fallo, un
-  // cambio de saldo que no llegara a Mongo se veía "guardado" en pantalla
-  // y desaparecía solo en el siguiente refresco, sin explicación.
   return null;
 }

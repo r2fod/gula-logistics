@@ -262,11 +262,13 @@ export async function aplicarAcciones(acciones = [], {
         const breakdown = [...(base.breakdown || []), ...suyosApuntes.map(i => acciones[i].item)];
         const cambiosSaldo = {
           ...(ficha ? {} : base),
-          ...(suyosApuntes.length ? { breakdown, currentBalance: saldoDeApuntes(breakdown) } : {}),
+          ...(suyosApuntes.length ? { breakdown, currentBalance: saldoDeApuntes(breakdown), revisionSaldo: base.revisionSaldo ?? null } : {}),
           ...(tarifa ? tarifaEnFichaDeSaldos(base, tarifa.tarifa) : {}),
         };
-        const ok = await intentar(() => guardarSaldo(base.id, cambiosSaldo));
-        marcar(suyosApuntes, ok, 'No se pudo guardar en Saldos: vuelve a iniciar sesión de administrador y repítelo.');
+        const guardado = await leerSinFallo(() => guardarSaldo(base.id, cambiosSaldo));
+        marcar(suyosApuntes, !!guardado && !guardado.conflicto, guardado?.conflicto
+          ? 'La ficha de Saldos ha cambiado. Revisa los apuntes actuales y vuelve a pedir el cambio.'
+          : 'No se pudo guardar en Saldos: vuelve a iniciar sesión de administrador y repítelo.');
       }
       const frescos = await leerSinFallo(leerSaldos); // si no, la pantalla se pone al día en el siguiente refresco
       if (frescos?.workers?.length) usarSaldos(frescos);

@@ -35,6 +35,24 @@ beforeEach(() => {
 });
 
 describe('saveClockEntryToAPI', () => {
+  it('BUG evitado: la salida sin cobertura solo completa la tarea después de confirmar el fichaje', async () => {
+    const salida = entry({ type: 'salida' });
+    const tarea = { weekId: 'week_1', dayKey: 'martes', taskIndex: 0, taskId: 'm1' };
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+
+    expect(await saveClockEntryToAPI(salida, tarea)).toBeNull();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    await retryPendingClockEntries();
+
+    expect(global.fetch.mock.calls[1][1]).toMatchObject({ method: 'POST', body: JSON.stringify(salida) });
+    expect(global.fetch.mock.calls[2][0]).toMatch(/\/weeks\/week_1\/tasks$/);
+    expect(JSON.parse(global.fetch.mock.calls[2][1].body)).toMatchObject({ completed: true, taskId: 'm1' });
+    expect(getPendingClockEntriesSnapshot()).toEqual([]);
+  });
+
   it('si el servidor responde OK, no encola nada y devuelve el documento guardado', async () => {
     global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => entry({ _id: 'mongo1' }) });
     const result = await saveClockEntryToAPI(entry());

@@ -18,6 +18,7 @@ const TIPO = { boda: 'Boda', comunion: 'Comunión', corporativo: 'Corporativo', 
 // Props: semana, equipo, onGuardar(parcial) y leerApuntes (por defecto, el servidor).
 export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuardar, leerApuntes = fetchCalendarioApuntes }) {
   const [leyendo, setLeyendo] = useState(false);
+  const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState(null); // { tipo: 'error' | 'ok', texto }
   const [apuntes, setApuntes] = useState(null);
   const [quitadas, setQuitadas] = useState(() => new Set()); // claves de tareas desmarcadas
@@ -74,14 +75,28 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
     setAvisoEdicion(null);
   };
 
-  const anadir = () => {
+  const anadir = async () => {
+    if (guardando) return;
     const eventos = propuesta.faltan.filter(e => e.tareas.some(t => !quitadas.has(t.clave)));
     const nueva = anadirAlPlanning(semana, elegidas, eventos, propuesta);
-    onGuardar({ schedule: nueva.schedule, saturdaySpecial: nueva.saturdaySpecial, sundayMonday: nueva.sundayMonday, events: nueva.events,
-      ...(nueva.meta?.eventosParaAlquiler || nueva.meta?.avisos ? { meta: nueva.meta } : {}),
-    });
-    setApuntes(null);
-    setMensaje({ tipo: 'ok', texto: `Añadid${elegidas.length === 1 ? 'a 1 tarea' : `as ${elegidas.length} tareas`} de ${eventos.map(e => e.nombre).join(', ')}. Revísalas en el cuadrante.` });
+    setGuardando(true);
+    setMensaje(null);
+    const fallo = { tipo: 'error', texto: 'No se pudo guardar la propuesta. Revísala y vuelve a intentarlo.' };
+    try {
+      const resultado = await onGuardar({ schedule: nueva.schedule, saturdaySpecial: nueva.saturdaySpecial, sundayMonday: nueva.sundayMonday, events: nueva.events,
+        ...(nueva.meta?.eventosParaAlquiler || nueva.meta?.avisos ? { meta: nueva.meta } : {}),
+      });
+      if (!resultado?.success) {
+        setMensaje(fallo);
+        return;
+      }
+      setApuntes(null);
+      setMensaje({ tipo: 'ok', texto: `Añadid${elegidas.length === 1 ? 'a 1 tarea' : `as ${elegidas.length} tareas`} de ${eventos.map(e => e.nombre).join(', ')}. Revísalas en el cuadrante.` });
+    } catch {
+      setMensaje(fallo);
+    } finally {
+      setGuardando(false);
+    }
   };
 
   return (
@@ -93,13 +108,13 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
           </h3>
           <p className="text-[11px] text-slate-400 mt-0.5">Trae los eventos y recados (recoger o devolver material) de esta semana que faltan en el planning. Lo que ya hay no se toca.</p>
         </div>
-        <Boton variante="primario" onClick={leer} disabled={leyendo || sinSeleccion} className="w-full sm:w-auto min-h-11 text-xs whitespace-nowrap">
+        <Boton variante="primario" onClick={leer} disabled={leyendo || guardando || sinSeleccion} className="w-full sm:w-auto min-h-11 text-xs whitespace-nowrap">
           <CalendarSync className={`w-4 h-4 ${leyendo ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden="true" />
           {leyendo ? 'Leyendo el calendario…' : 'Actualizar desde calendario'}
         </Boton>
       </div>
 
-      <EquipoParaPlanning equipo={equipo} reparto={reparto} onCambiar={cambiarReparto} deshabilitado={leyendo} />
+      <EquipoParaPlanning equipo={equipo} reparto={reparto} onCambiar={cambiarReparto} deshabilitado={leyendo || guardando} />
       <p className="text-xs text-slate-300">El equipo elegido se aplica a las tareas que añadas ahora.</p>
 
       {mensaje && (
@@ -111,12 +126,12 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
       {propuesta?.error && <p role="alert" className="text-sm text-rose-300">{propuesta.error}</p>}
       {propuesta?.faltan?.length === 0 && <p role="status" className="text-sm text-emerald-300">El planning ya tiene todos los eventos y recados del calendario de esta semana.</p>}
       {propuesta?.faltan?.length > 0 && (
-        <div className="space-y-3 animate-fadeIn">
+        <fieldset aria-label="Propuesta del calendario" disabled={guardando} className="min-w-0 space-y-3 animate-fadeIn">
           <p className="text-[11px] text-slate-300">
             Faltan en el planning <b>{propuesta.faltan.length === 1 ? '1 cosa' : `${propuesta.faltan.length} cosas`}</b> del calendario. Deja marcadas las tareas que quieras añadir:
           </p>
           {propuesta.faltan.map(e => (
-            <div key={e.nombre} className="rounded-2xl border border-sky-500/20 bg-slate-950/60 p-3 space-y-2">
+            <div key={JSON.stringify([e.nombre, e.fechas, e.hora])} className="rounded-2xl border border-sky-500/20 bg-slate-950/60 p-3 space-y-2">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <span className="text-sm font-bold text-white break-words">{e.nombre}</span>
                 <span className="text-[11px] text-sky-300">{TIPO[e.tipo] || e.tipo}</span>
@@ -173,11 +188,11 @@ export default function ActualizarDesdeCalendario({ semana, equipo = [], onGuard
           )}
           <div className="flex flex-col sm:flex-row gap-2">
             <Boton variante="primario" onClick={anadir} disabled={!elegidas.length} className="text-xs">
-              <Check className="w-4 h-4" aria-hidden="true" />Añadir {elegidas.length === 1 ? '1 tarea' : `${elegidas.length} tareas`} al planning
+              <Check className="w-4 h-4" aria-hidden="true" />{guardando ? 'Guardando…' : `Añadir ${elegidas.length === 1 ? '1 tarea' : `${elegidas.length} tareas`} al planning`}
             </Boton>
             <Boton onClick={() => setApuntes(null)} className="min-h-11 text-xs">Descartar</Boton>
           </div>
-        </div>
+        </fieldset>
       )}
     </section>
   );

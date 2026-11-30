@@ -221,7 +221,7 @@ router.patch('/weeks/:weekId/tasks', limiteMarcarTarea, rechazarCuerpoGrande, (r
 async function marcarTarea(req, res, reintento = false) {
   try {
     const { weekId } = req.params;
-    const { dayKey, completed, reopened, completedAt, taskId, taskText } = req.body;
+    const { dayKey, completed, reopened, completedAt, taskId, taskText, respetarReapertura } = req.body;
     let { taskIndex } = req.body;
 
     if (typeof dayKey !== 'string' || !DIAS_VALIDOS.has(dayKey) || !Number.isInteger(taskIndex) || taskIndex < 0 || typeof completed !== 'boolean') {
@@ -274,7 +274,8 @@ async function marcarTarea(req, res, reintento = false) {
     // tarea que ya estaba hecha no cambia nada: conserva la hora de la primera vez.
     const currentCompleted = !!(current && typeof current === 'object' && current.completed);
     const currentReopened = !!(current && typeof current === 'object' && current.reopened);
-    if (currentCompleted === completed && (reopened === undefined || currentReopened === reopened)) {
+    if ((respetarReapertura === true && completed && currentReopened)
+      || (currentCompleted === completed && (reopened === undefined || currentReopened === reopened))) {
       return res.json({ success: true, unchanged: true, data: week });
     }
 

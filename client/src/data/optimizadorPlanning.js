@@ -14,7 +14,7 @@
 // se pasan tareas de quien más lleva a quien menos mientras mejore el reparto.
 import { mismoNombre, parecidoNombre } from './nombresTrabajadores';
 import { buildTaskListPatch, esTareaActiva, getTaskListForDay, getWeekRange, resolveTaskDate } from './taskPlanning';
-import { aIso, idLibreDeTarea, PREFIJO_ID } from './fechasSemana';
+import { aIso, fechaLocal, idLibreDeTarea, PREFIJO_ID, sumarDias } from './fechasSemana';
 import { festivoEn } from './festivos';
 import { getWeddingTaskName, splitEventNames } from './eventNaming';
 import { formatearHoras } from './formatoFinanciero';
@@ -72,9 +72,17 @@ export function asignarEquipo({ tareas = [], equipo = [], restricciones = [], li
     (t.fijos || []).forEach(p => poner(p, itemDe(t)));
   });
 
-  const deVacaciones = (p, dia) => !!fechas[dia] && vacaciones.some(v => parecidoNombre(v.nombre, p) >= 2 && fechas[dia] >= v.desde && fechas[dia] <= v.hasta);
+  const deVacaciones = (p, t) => {
+    if (!vacaciones.length) return false;
+    const fecha = fechas[t.dia];
+    const siguiente = t.fin > 1440
+      ? fechas[DIAS[DIA_IDX[t.dia] + 1]] || (fecha && aIso(sumarDias(fechaLocal(fecha), 1)))
+      : null;
+    const enVacaciones = (dia, v) => dia && dia >= v.desde && dia <= v.hasta;
+    return vacaciones.some(v => parecidoNombre(v.nombre, p) >= 2 && (enVacaciones(fecha, v) || enVacaciones(siguiente, v)));
+  };
   const solapa = (p, it) => (agenda.get(p) || []).some(x => x.clave !== it.clave && it.ini < x.fin && x.ini < it.fin);
-  const bloqueado = (p, t, it) => deVacaciones(p, t.dia) || !!restriccionQueBloquea(restricciones, p, t.dia, t.ini, t.fin) || solapa(p, it);
+  const bloqueado = (p, t, it) => deVacaciones(p, t) || !!restriccionQueBloquea(restricciones, p, t.dia, t.ini, t.fin) || solapa(p, it);
   const jornada = (p, dia, it) => {
     const lista = (agenda.get(p) || []).filter(x => x.dia === dia && x.clave !== it?.clave);
     if (it && it.dia === dia) lista.push(it);

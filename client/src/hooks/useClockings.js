@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { 
   saveClockEntryToAPI, 
   updateClockEntryInAPI, 
@@ -13,6 +13,8 @@ const CLAVE_LOCAL = 'gula_clock_entries_v1';
 
 export function useClockings(markTaskCompleted) {
   const { alert } = useDialog();
+  const marcarTareaActual = useRef(markTaskCompleted);
+  useEffect(() => { marcarTareaActual.current = markTaskCompleted; }, [markTaskCompleted]);
   const [clockEntries, setClockEntries] = useState(() => {
     try {
       const saved = localStorage.getItem(CLAVE_LOCAL);
@@ -36,27 +38,17 @@ export function useClockings(markTaskCompleted) {
   });
 
   const handleClockEntryCreated = (newEntry) => {
-    // «Marcar como completada» de la tarea en curso (un fichaje de tarea dentro de la jornada,
-    // con su taskRef): la tarea se marca en el planning. Antes solo se guardaba el fichaje y
-    // la tarea seguía pendiente (y el botón, ahí): no había forma de marcarla desde el turno.
-    if (newEntry.type === 'fichaje' && newEntry.taskRef && markTaskCompleted) {
-      markTaskCompleted(newEntry.taskRef);
-    }
-    // Al fichar salida de una tarea concreta (fichada con taskRef desde
-    // "Fichar Esta Tarea" / "Fichar Entrada Ahora"), marcarla como hecha
-    // sola en el planning — se busca en los fichajes previos a este (sin el
-    // `newEntry` todavía). Fuera del actualizador de estado: React lo ejecuta
-    // dos veces en StrictMode y marcaba la tarea dos veces.
-    if (newEntry.type === 'salida' && markTaskCompleted) {
-      const closingShift = getActiveShiftForWorker(clockEntries, newEntry.workerName);
-      if (closingShift?.taskRef) {
-        markTaskCompleted(closingShift.taskRef);
-      }
-    }
+    // Capturar la tarea de la jornada antes de aplicar la salida local.
+    const tarea = newEntry.type === 'fichaje' ? newEntry.taskRef
+      : newEntry.type === 'salida' ? getActiveShiftForWorker(clockEntries, newEntry.workerName)?.taskRef : null;
     actualizarLocal(prev => [...prev, newEntry]);
-    
-    Promise.resolve(saveClockEntryToAPI(newEntry)).then(async (r) => {
-      if (!r?.rechazado) return;
+
+    Promise.resolve(saveClockEntryToAPI(newEntry, tarea)).then(async (r) => {
+      if (!r?.rechazado) {
+        // La cola completa las referencias con semana al confirmar el fichaje.
+        if (tarea && (r || !tarea.weekId)) marcarTareaActual.current?.(tarea);
+        return;
+      }
       // El admin exige el enlace personal y este móvil no lo tiene: no se ha fichado.
       actualizarLocal(prev => prev.filter(e => e.id !== newEntry.id));
       await alert(`⚠️ No se ha fichado. ${r.rechazado}`, { type: 'warning' });
