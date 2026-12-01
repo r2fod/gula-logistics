@@ -89,7 +89,7 @@ export function useClockings(markTaskCompleted) {
     // Sin comprobar esto, un borrado que no llegara de verdad al servidor (sesión
     // caducada, sin conexión) se veía "en la papelera" aquí y volvía a aparecer solo
     // en el siguiente refresco de 20s, sin ninguna explicación.
-    const fallidos = (await Promise.all(ids.map(deleteClockEntryInAPI))).filter(ok => !ok).length;
+    const fallidos = (await Promise.all(ids.map(id => deleteClockEntryInAPI(id, clockEntries.find(e => e.id === id)?.workerName)))).filter(ok => !ok).length;
     if (fallidos) {
       await alert(`⚠️ No se ${fallidos === 1 ? 'pudo mover 1 fichaje' : `pudieron mover ${fallidos} fichajes`} a la papelera en el servidor (posible sesión de administrador caducada o sin conexión). Puede volver a aparecer solo en unos segundos — vuelve a iniciar sesión de Admin y repite el borrado.`, { type: 'warning' });
     }

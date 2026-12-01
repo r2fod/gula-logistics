@@ -266,6 +266,20 @@ router.post('/', limiteFichar, async (req, res) => {
   }
 });
 
+// ¿Puede esta petición mandar a la papelera ese fichaje? null si sí, o el motivo.
+// Sin admin: solo en los primeros 15 min desde que LLEGÓ al servidor (createdAt; no
+// vale la hora que mande el móvil) y, si el fichaje va firmado con un enlace personal
+// (o el admin lo exige), solo con el enlace de esa misma persona.
+async function motivoParaNoBorrar(req, entry) {
+  if (!esRecienFichado(entry)) return { estado: 401, error: 'No autorizado para borrar fichajes antiguos' };
+  const { payload, exigido } = await enlaceDe(req);
+  if (entry.firmado || exigido) {
+    const equipo = await equipoGuardado();
+    if (!esSuEnlace(payload, entry.workerName, equipo)) return { estado: 403, error: 'Solo se puede borrar con el enlace personal de esa persona' };
+  }
+  return null;
+}
+
 // PUT /api/clock/:id - Update existing clock entry (Admin only)
 router.put('/:id', requireAdmin, async (req, res) => {
   try {
@@ -318,9 +332,8 @@ router.delete('/:id', limiteBorrar, async (req, res) => {
       const entry = await ClockEntry.findOne({ id });
       if (!entry) return res.status(404).json({ error: 'Fichaje no encontrado' });
 
-      if (!isAdmin && !esRecienFichado(entry)) {
-        return res.status(401).json({ error: 'No autorizado para borrar fichajes antiguos' });
-      }
+      const rechazo = isAdmin ? null : await motivoParaNoBorrar(req, entry);
+      if (rechazo) return res.status(rechazo.estado).json({ error: rechazo.error });
 
       await ClockEntry.findOneAndUpdate({ id }, { deleted: true });
       return res.json({ success: true, message: 'Fichaje movido a papelera en Mongo' });
@@ -329,9 +342,8 @@ router.delete('/:id', limiteBorrar, async (req, res) => {
     const idx = memoryClockEntries.findIndex(e => e.id === id);
     if (idx !== -1) {
       const entry = memoryClockEntries[idx];
-      if (!isAdmin && !esRecienFichado(entry)) {
-        return res.status(401).json({ error: 'No autorizado para borrar fichajes antiguos' });
-      }
+      const rechazo = isAdmin ? null : await motivoParaNoBorrar(req, entry);
+      if (rechazo) return res.status(rechazo.estado).json({ error: rechazo.error });
       memoryClockEntries[idx] = conMarca({ ...entry, deleted: true });
       return res.json({ success: true, message: 'Fichaje movido a papelera en local' });
     }

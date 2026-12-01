@@ -558,3 +558,55 @@ describe('GET /api/clock — sincronización por cambios y filtro por persona', 
     expect((await request(buildApp()).get(`/api/clock?desde=${futuro}&worker=Persona Memoria`)).body).toEqual([]);
   });
 });
+
+describe('Fichajes: borrar, editar y guardar con lo mínimo necesario', () => {
+  const enlace = (w) => signToken({ role: 'trabajador', w, tv: 1 });
+  const admin = () => `Bearer ${signToken({ role: 'admin', v: 1 })}`;
+  const hace = (min) => new Date(Date.now() - min * 60 * 1000).toISOString();
+
+  it('BUG evitado: no se borra el fichaje firmado de otra persona; el suyo sí', async () => {
+    ClockEntry.findOne.mockResolvedValue({ id: 'f1', workerName: 'Carlos', firmado: true, createdAt: hace(2), timestamp: hace(2) });
+    const ajeno = await request(buildApp()).delete('/api/clock/f1').set('X-Enlace', enlace('sofía-gula'));
+    expect(ajeno.status).toBe(403);
+    const sinEnlace = await request(buildApp()).delete('/api/clock/f1');
+    expect(sinEnlace.status).toBe(403);
+    expect(ClockEntry.findOneAndUpdate).not.toHaveBeenCalled();
+    const suyo = await request(buildApp()).delete('/api/clock/f1').set('X-Enlace', enlace('carlos-gula'));
+    expect(suyo.status).toBe(200);
+  });
+
+  it('un fichaje antiguo sin firma sigue pudiendo borrarse en los primeros 15 min (compatibilidad)', async () => {
+    ClockEntry.findOne.mockResolvedValue({ id: 'f2', workerName: 'Carlos', createdAt: hace(3), timestamp: hace(3) });
+    expect((await request(buildApp()).delete('/api/clock/f2')).status).toBe(200);
+  });
+
+  it('BUG evitado: una hora futura mandada por el móvil no deja el fichaje borrable por cualquiera', async () => {
+    const futura = new Date(Date.now() + 10 * 3600 * 1000).toISOString();
+    ClockEntry.findOne.mockResolvedValue({ id: 'f3', workerName: 'Carlos', createdAt: hace(120), timestamp: futura });
+    const res = await request(buildApp()).delete('/api/clock/f3');
+    expect(res.status).toBe(401);
+    expect(ClockEntry.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('BUG evitado: el admin al editar no puede cambiar el id, ni colar operadores ni una tarifa absurda', async () => {
+    ClockEntry.findOneAndUpdate.mockResolvedValue({ id: 'f4' });
+    const res = await request(buildApp()).put('/api/clock/f4').set('Authorization', admin())
+      .send({ id: 'otro', workerName: 'Elena', $set: { deleted: true }, rate: 12, note: 'ok' });
+    expect(res.status).toBe(200);
+    const [filtro, cambios] = ClockEntry.findOneAndUpdate.mock.calls[0];
+    expect(filtro).toEqual({ id: 'f4' });
+    expect(cambios).toEqual({ workerName: 'Elena', rate: 12, note: 'ok' }); // reasignar de persona sí vale
+    const absurda = await request(buildApp()).put('/api/clock/f4').set('Authorization', admin()).send({ rate: 1000 });
+    expect(absurda.status).toBe(400);
+  });
+
+  it('BUG evitado: al fichar no se cuelan deleted, createdAt ni status', async () => {
+    ClockEntry.create.mockImplementation(async (d) => d);
+    const res = await request(buildApp()).post('/api/clock')
+      .send({ id: 'p1', workerName: 'Carlos', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z', deleted: true, createdAt: '2030-01-01T00:00:00.000Z', status: 'x' });
+    expect(res.status).toBe(201);
+    expect(res.body.deleted).toBeUndefined();
+    expect(res.body.createdAt).toBeUndefined();
+    expect(res.body.status).toBeUndefined();
+  });
+});

@@ -292,11 +292,14 @@ export async function updateClockEntryInAPI(entry) {
 /**
  * Delete clock entry in MongoDB / Backend API
  */
-export async function deleteClockEntryInAPI(entryId) {
+export async function deleteClockEntryInAPI(entryId, workerName) {
   try {
+    // Sin sesión de admin, el servidor solo deja borrar un fichaje firmado con el enlace
+    // personal de esa misma persona (si este móvil lo tiene, va en X-Enlace).
+    const enlace = workerName ? tokenTrabajador(workerName) : null;
     const res = await fetchConLimite(`${API_BASE}/clock/${entryId}`, {
       method: 'DELETE',
-      headers: { ...authHeaders() }
+      headers: { ...authHeaders(), ...(enlace ? { 'X-Enlace': enlace } : {}) }
     });
     return res.ok;
   } catch (err) {
