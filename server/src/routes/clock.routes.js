@@ -21,6 +21,9 @@ const limiteBorrar = limitePorIp({ max: 200, ventanaMs: DIEZ_MIN });
 // con la hora mal). El admin sí puede apuntar fechas antiguas a mano.
 const DIAS_ATRAS_MAX = 45;
 const HORAS_FUTURO_MAX = 12;
+// Más de esto por delante de la hora del servidor (reloj del móvil algo desfasado) ya
+// cuenta como hora adelantada.
+const MARGEN_ADELANTO_MIN = 10;
 
 // Lo único que se guarda de un fichaje que llega de fuera. Antes se copiaba el cuerpo
 // entero y un POST directo podía traer `deleted`, `status`, `createdAt`, `revisado`…
@@ -213,6 +216,12 @@ router.post('/', limiteFichar, async (req, res) => {
       return res.status(401).json({ error: 'Para fichar usa tu enlace personal: pídeselo al administrador.', codigo: 'ENLACE_REQUERIDO' });
     }
     newEntryData.firmado = firma.firmado;
+    // La hora real de llegada la pone el servidor; el admin puede apuntar a mano otra.
+    if (!admin) {
+      const llegada = Date.now();
+      newEntryData.recibidoEn = new Date(llegada).toISOString();
+      newEntryData.horaAdelantada = new Date(newEntryData.timestamp).getTime() > llegada + MARGEN_ADELANTO_MIN * 60 * 1000;
+    }
     // rate SÍ es legítimo que lo mande el cliente (algunos fichajes usan
     // una tarifa distinta a la de por defecto, ver AdminClockEditModal),
     // pero acotado a un rango razonable — nunca 0, negativo, ni una
@@ -240,7 +249,7 @@ router.post('/', limiteFichar, async (req, res) => {
       return res.status(201).json(entryDoc);
     }
 
-    const enMemoria = conMarca(newEntryData);
+    const enMemoria = conMarca({ ...newEntryData, createdAt: new Date().toISOString() });
     memoryClockEntries.push(enMemoria);
     return res.status(201).json(enMemoria);
   } catch (error) {
@@ -298,6 +307,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
       const momento = typeof updateData.timestamp === 'string' ? new Date(updateData.timestamp) : null;
       if (!momento || Number.isNaN(momento.getTime())) return res.status(400).json({ error: 'timestamp no es una fecha válida' });
       updateData.timestamp = momento.toISOString();
+      updateData.horaAdelantada = false; // corregir la hora quita la marca de «adelantada»
     }
     if (updateData.type !== undefined && !TIPOS_FICHAJE.includes(updateData.type)) return res.status(400).json({ error: 'type no es un tipo de fichaje válido' });
 

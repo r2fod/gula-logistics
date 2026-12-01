@@ -609,4 +609,37 @@ describe('Fichajes: borrar, editar y guardar con lo mínimo necesario', () => {
     expect(res.body.createdAt).toBeUndefined();
     expect(res.body.status).toBeUndefined();
   });
+
+  it('BUG evitado: el servidor anota cuándo llegó el fichaje y marca la hora adelantada (entrada «de antes de llegar»)', async () => {
+    ClockEntry.create.mockImplementation(async (d) => d);
+    const ahora = Date.now();
+    const adelantada = await request(buildApp()).post('/api/clock')
+      .send({ id: 'h1', workerName: 'Carlos', type: 'entrada', timestamp: new Date(ahora + 3 * 3600 * 1000).toISOString(), recibidoEn: '2020-01-01T00:00:00.000Z', horaAdelantada: false });
+    expect(adelantada.body.horaAdelantada).toBe(true);
+    expect(adelantada.body.recibidoEn).toBe(new Date(ahora).toISOString());
+    // Una de la cola sin conexión (atrasada) y una con el reloj algo desfasado no se marcan.
+    const atrasada = await request(buildApp()).post('/api/clock')
+      .send({ id: 'h2', workerName: 'Carlos', type: 'entrada', timestamp: new Date(ahora - 2 * 3600 * 1000).toISOString() });
+    expect(atrasada.body.horaAdelantada).toBe(false);
+    const desfase = await request(buildApp()).post('/api/clock')
+      .send({ id: 'h3', workerName: 'Carlos', type: 'entrada', timestamp: new Date(ahora + 5 * 60 * 1000).toISOString() });
+    expect(desfase.body.horaAdelantada).toBe(false);
+  });
+
+  it('BUG evitado: al corregir la hora el admin, el fichaje deja de estar marcado como adelantado; un timestamp no texto se rechaza', async () => {
+    ClockEntry.findOneAndUpdate.mockResolvedValue({ id: 'f5' });
+    await request(buildApp()).put('/api/clock/f5').set('Authorization', admin()).send({ timestamp: '2026-09-19T08:00:00.000Z' });
+    expect(ClockEntry.findOneAndUpdate.mock.calls[0][1]).toEqual({ timestamp: '2026-09-19T08:00:00.000Z', horaAdelantada: false });
+    const nulo = await request(buildApp()).put('/api/clock/f5').set('Authorization', admin()).send({ timestamp: null });
+    expect(nulo.status).toBe(400);
+  });
+
+  it('BUG evitado: un fichaje sin firma no se borra sin el enlace cuando el admin lo exige; el admin sí borra uno antiguo y firmado', async () => {
+    AdminConfig.findOne.mockResolvedValue({ tokenVersion: 1, trabajadoresVersion: 1, exigirEnlaceAlFichar: true });
+    ClockEntry.findOne.mockResolvedValue({ id: 'f6', workerName: 'Carlos', createdAt: hace(2), timestamp: hace(2) });
+    expect((await request(buildApp()).delete('/api/clock/f6')).status).toBe(403);
+    ClockEntry.findOne.mockResolvedValue({ id: 'f7', workerName: 'Carlos', firmado: true, createdAt: hace(600), timestamp: hace(600) });
+    expect((await request(buildApp()).delete('/api/clock/f7').set('Authorization', admin())).status).toBe(200);
+    AdminConfig.findOne.mockResolvedValue(null);
+  });
 });

@@ -33,6 +33,11 @@ const ClockEntrySchema = new mongoose.Schema({
   revisado: { type: Boolean },
   // Llegó con el enlace personal de esa persona (cabecera X-Enlace). Lo pone el servidor.
   firmado: { type: Boolean },
+  // Cuándo llegó el fichaje al servidor (lo pone el servidor, no el móvil) y si la hora
+  // que traía iba por delante de ese momento: una entrada «de antes de llegar». La cola
+  // sin conexión solo atrasa, nunca adelanta, así que adelantada = a revisar.
+  recibidoEn: { type: String },
+  horaAdelantada: { type: Boolean },
   taskRef: TaskRefSchema
 }, {
   timestamps: true
