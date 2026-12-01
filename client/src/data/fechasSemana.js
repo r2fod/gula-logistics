@@ -16,6 +16,8 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
 export const fechaLocal = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
 export const aIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const sumarDias = (d, n) => { const r = new Date(d.getFullYear(), d.getMonth(), d.getDate()); r.setDate(r.getDate() + n); return r; };
+// ¿Cae `hasta` entre `desde` y `n` días después (ambos inclusive)? Se compara por día natural, no por milisegundos: con el cambio de hora un día dura 23 o 25 h.
+export const dentroDeDias = (desde, hasta, n) => hasta >= desde && hasta <= aIso(sumarDias(fechaLocal(desde), n));
 
 // Las semanas de Gula van de martes a domingo (+ el lunes de cola). Devuelve el
 // martes que abre la semana en la que cae `fecha` (el lunes cuenta como cola de la anterior).

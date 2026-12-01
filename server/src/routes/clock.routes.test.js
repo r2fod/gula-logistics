@@ -642,4 +642,15 @@ describe('Fichajes: borrar, editar y guardar con lo mínimo necesario', () => {
     expect((await request(buildApp()).delete('/api/clock/f7').set('Authorization', admin())).status).toBe(200);
     AdminConfig.findOne.mockResolvedValue(null);
   });
+
+  it('BUG evitado: repetir un id ya usado por otra persona no devuelve su fichaje; el reintento de la misma sí', async () => {
+    ClockEntry.create.mockRejectedValue(Object.assign(new Error('E11000'), { code: 11000 }));
+    ClockEntry.findOne.mockResolvedValue({ id: 'dup', workerName: 'Elena', rate: 11, timestamp: '2026-09-19T08:00:00.000Z' });
+    const dato = { id: 'dup', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z' };
+    const ajeno = await request(buildApp()).post('/api/clock').send({ ...dato, workerName: 'Carlos' });
+    expect(ajeno.status).toBe(200);
+    expect(ajeno.body).toEqual({ id: 'dup' });
+    const mismo = await request(buildApp()).post('/api/clock').send({ ...dato, workerName: 'Elena' });
+    expect(mismo.body.rate).toBe(11);
+  });
 });

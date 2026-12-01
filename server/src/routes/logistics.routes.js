@@ -79,6 +79,17 @@ router.get('/weeks', async (req, res) => {
 router.post('/weeks', requireAdmin, async (req, res) => {
   try {
     const weeksPayload = req.body; // { week_3: {...}, week_4: {...} }
+    // Semanas ya guardadas en esta petición: si una posterior choca (11000), el cliente
+    // recibe igualmente su `updatedAt` nuevo y no cree que su propio cambio es ajeno.
+    var freshDocs = {};
+    // Se comprueba la forma ANTES de guardar nada: un valor nulo a mitad del bucle daba un
+    // 500 con parte de las semanas ya guardadas.
+    // Solo se descartan claves que contaminan objetos; los ids antiguos con otro formato se aceptan.
+    const claveSegura = (id) => id.length > 0 && id.length <= 80 && !['__proto__', 'constructor', 'prototype'].includes(id);
+    const esObjeto = (v) => v && typeof v === 'object' && !Array.isArray(v);
+    if (!esObjeto(weeksPayload) || Object.entries(weeksPayload).some(([id, semana]) => !claveSegura(id) || !esObjeto(semana))) {
+      return res.status(400).json({ success: false, message: 'Se esperaba un objeto { week_N: semana } con identificadores válidos' });
+    }
 
     if (mongoose.connection.readyState === 1) {
       // Control de concurrencia: cada semana del payload puede traer el
@@ -94,7 +105,6 @@ router.post('/weeks', requireAdmin, async (req, res) => {
       // guardada, o la que ya había si hubo conflicto). Antes iba `currentMemoryWeeks`,
       // una caché que nadie mantiene al día: el cliente la mezcla sobre su estado
       // ({...semanas, ...data}) y otras semanas volvían a versiones viejas.
-      const freshDocs = {};
       for (const [weekId, weekData] of Object.entries(weeksPayload)) {
         const existing = await LogisticsWeek.findOne({ weekId });
         // Una semana que ya existe se guarda solo si el cliente dice con qué versión
@@ -132,6 +142,10 @@ router.post('/weeks', requireAdmin, async (req, res) => {
 
     return res.json({ success: true, data: currentMemoryWeeks });
   } catch (error) {
+    // Dos guardados a la vez de una semana nueva: el segundo choca con el índice único.
+    if (error.code === 11000) {
+      return res.status(409).json({ success: false, conflict: true, message: 'Esa semana se acaba de crear en otro sitio: recarga y repite el cambio.', data: freshDocs });
+    }
     console.error('Error al actualizar semanas:', error);
     return res.status(500).json({ success: false, message: error.message });
   }

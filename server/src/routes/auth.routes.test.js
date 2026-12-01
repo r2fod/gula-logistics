@@ -250,3 +250,14 @@ describe('GET/PUT /api/auth/ajustes (exigir el enlace personal para fichar)', ()
     AdminConfig.findOne.mockResolvedValue(null);
   });
 });
+
+describe('POST /api/auth/change-password (lo que llega de fuera)', () => {
+  it('BUG evitado: una contraseña que no es texto (lista, objeto) da 400, no un 500', async () => {
+    const admin = `Bearer ${signToken({ role: 'admin', v: 1 })}`;
+    for (const mala of [['abcdefgh'], { a: 1 }, 123456789]) {
+      const res = await request(buildApp()).post('/api/auth/change-password').set('Authorization', admin)
+        .send({ currentPassword: PASSWORD, newPassword: mala });
+      expect(res.status).toBe(400);
+    }
+  });
+});

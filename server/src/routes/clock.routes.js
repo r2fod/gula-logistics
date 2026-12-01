@@ -264,10 +264,9 @@ router.post('/', limiteFichar, async (req, res) => {
     // funcionó como un fallo.
     if (error.code === 11000) {
       const existing = await ClockEntry.findOne({ id: req.body.id });
-      // Solo si es el MISMO fichaje que reintenta (misma persona): con un id ajeno no se
-      // devuelve el fichaje de otro (nombre y tarifa).
-      if (existing && plano(existing.workerName) === plano(req.body.workerName)) return res.status(200).json(existing);
-      if (existing) return res.status(400).json({ error: 'Ese identificador de fichaje ya está en uso' });
+      // Solo se devuelve entero si es de la misma persona (el reintento del móvil); si no, solo
+      // el id: con un id repetido no se puede leer el fichaje de otro saltándose la lectura.
+      if (existing) return res.status(200).json(plano(existing.workerName) === plano(req.body.workerName) ? existing : { id: existing.id });
     }
     if (esErrorDeDatos(error)) return res.status(400).json({ error: 'El fichaje trae datos que no se pueden guardar' });
     console.error('Error al registrar fichaje:', error);
