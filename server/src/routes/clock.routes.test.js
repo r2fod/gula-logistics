@@ -133,11 +133,20 @@ describe('POST /api/clock', () => {
   it('rechaza un rate fuera de rango razonable (ej. inventado por alguien sin pasar por la UI)', async () => {
     const app = buildApp();
     const res = await request(app)
-      .post('/api/clock')
+      .post('/api/clock').set('Authorization', `Bearer ${signToken({ role: 'admin', v: 1 })}`)
       .send({ id: '790', workerName: 'Carlos', type: 'salida', timestamp: '2026-09-19T08:00:00.000Z', rate: 1000 });
 
     expect(res.status).toBe(400);
     expect(ClockEntry.create).not.toHaveBeenCalled();
+  });
+
+  it('BUG evitado: sin admin, una tarifa vieja del móvil (>100) no hace perder el fichaje: se guarda con la de su ficha', async () => {
+    ClockEntry.create.mockImplementation(async (data) => data);
+    TeamRoster.findOne.mockResolvedValue({ workers: [{ name: 'Elena', rate: 14 }] });
+    const res = await request(buildApp()).post('/api/clock')
+      .send({ id: '794', workerName: 'Elena', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z', rate: 150 });
+    expect(res.status).toBe(201);
+    expect(res.body.rate).toBe(14);
   });
 
   it('rechaza un rate negativo o cero', async () => {
