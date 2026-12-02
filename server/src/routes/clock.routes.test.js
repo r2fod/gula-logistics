@@ -321,11 +321,12 @@ describe('POST /api/clock — reintento con id duplicado', () => {
   const dup = () => { const e = new Error('E11000'); e.code = 11000; return e; };
   const fichar = (extra) => request(buildApp()).post('/api/clock').send({ id: 'd1', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z', ...extra });
 
-  it('BUG evitado: con un id ajeno NO devuelve el fichaje de otra persona (nombre y tarifa), da 400', async () => {
+  it('BUG evitado: con un id ajeno NO devuelve el fichaje de otra persona (nombre y tarifa): responde solo el id', async () => {
     ClockEntry.create.mockRejectedValueOnce(dup());
     ClockEntry.findOne.mockResolvedValue({ id: 'd1', workerName: 'Sofía', rate: 12 });
     const res = await fichar({ workerName: 'Carlos' });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ id: 'd1' });
     expect(JSON.stringify(res.body)).not.toContain('Sofía');
   });
 
@@ -591,11 +592,13 @@ describe('Fichajes: borrar, editar y guardar con lo mínimo necesario', () => {
   it('BUG evitado: el admin al editar no puede cambiar el id, ni colar operadores ni una tarifa absurda', async () => {
     ClockEntry.findOneAndUpdate.mockResolvedValue({ id: 'f4' });
     const res = await request(buildApp()).put('/api/clock/f4').set('Authorization', admin())
-      .send({ id: 'otro', workerName: 'Elena', $set: { deleted: true }, rate: 12, note: 'ok' });
+      .send({ id: 'otro', workerName: 'Elena', rate: 12, note: 'ok' });
     expect(res.status).toBe(200);
     const [filtro, cambios] = ClockEntry.findOneAndUpdate.mock.calls[0];
     expect(filtro).toEqual({ id: 'f4' });
     expect(cambios).toEqual({ workerName: 'Elena', rate: 12, note: 'ok' }); // reasignar de persona sí vale
+    const operador = await request(buildApp()).put('/api/clock/f4').set('Authorization', admin()).send({ $set: { deleted: true } });
+    expect(operador.status).toBe(400); // un operador de Mongo en el cuerpo se rechaza, no se aplica
     const absurda = await request(buildApp()).put('/api/clock/f4').set('Authorization', admin()).send({ rate: 1000 });
     expect(absurda.status).toBe(400);
   });
