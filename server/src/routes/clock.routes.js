@@ -222,17 +222,6 @@ router.post('/', limiteFichar, async (req, res) => {
       newEntryData.recibidoEn = new Date(llegada).toISOString();
       newEntryData.horaAdelantada = new Date(newEntryData.timestamp).getTime() > llegada + MARGEN_ADELANTO_MIN * 60 * 1000;
     }
-    // rate SÍ es legítimo que lo mande el cliente (algunos fichajes usan
-    // una tarifa distinta a la de por defecto, ver AdminClockEditModal),
-    // pero acotado a un rango razonable — nunca 0, negativo, ni una
-    // fantasía tipo 1000€/h.
-    if (newEntryData.rate !== undefined) {
-      const rate = Number(newEntryData.rate);
-      if (!Number.isFinite(rate) || rate <= 0 || rate > 100) {
-        return res.status(400).json({ error: 'rate fuera de un rango razonable (0-100€/h)' });
-      }
-      newEntryData.rate = rate;
-    }
     // Sin sesión de admin, la tarifa y si es de nómina son las de su ficha del equipo,
     // no las que mande el móvil: con un POST directo cualquiera se ponía hasta 100 €/h.
     // Sin tarifa en la ficha, la por defecto de la base (TeamRoster.tarifas); si tampoco
@@ -244,6 +233,19 @@ router.post('/', limiteFichar, async (req, res) => {
       newEntryData.isPayroll = !!persona.isPayroll;
     }
 
+    // rate SÍ es legítimo que lo mande el cliente (algunos fichajes usan
+    // una tarifa distinta a la de por defecto, ver AdminClockEditModal),
+    // pero acotado a un rango razonable — nunca 0, negativo, ni una
+    // fantasía tipo 1000€/h.
+    // Solo se valida lo que se va a guardar: sin admin y con ficha, la tarifa del móvil se
+    // ignora (arriba), así una tarifa local vieja no hace perder el fichaje de la cola.
+    if (newEntryData.rate !== undefined) {
+      const rate = Number(newEntryData.rate);
+      if (!Number.isFinite(rate) || rate <= 0 || rate > 100) {
+        return res.status(400).json({ error: 'rate fuera de un rango razonable (0-100€/h)' });
+      }
+      newEntryData.rate = rate;
+    }
     if (mongoose.connection.readyState === 1) {
       const entryDoc = await ClockEntry.create(newEntryData);
       return res.status(201).json(entryDoc);
