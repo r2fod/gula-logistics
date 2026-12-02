@@ -277,6 +277,127 @@ describe('POST /api/clock — fichar con el enlace personal', () => {
   });
 });
 
+describe('POST /api/clock — solo los campos de un fichaje y errores de datos como 400', () => {
+  const admin = () => `Bearer ${signToken({ role: 'admin', v: 1 })}`;
+  const base = { id: 'c1', workerName: 'Carlos', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z' };
+  const fichar = (extra) => request(buildApp()).post('/api/clock').send({ ...base, ...extra });
+
+  it('BUG evitado: sin sesión no se cuelan campos que no manda el flujo real (deleted, status, createdAt, revisado…)', async () => {
+    ClockEntry.create.mockImplementation(async (d) => d);
+    await fichar({ deleted: true, status: 'pagado', createdAt: '2030-01-01T00:00:00.000Z', updatedAt: 'x', revisado: true, earnings: 999, firmado: true, cosa: 1, note: 'ok' });
+    const [guardado] = ClockEntry.create.mock.calls[0];
+    ['deleted', 'status', 'createdAt', 'updatedAt', 'revisado', 'earnings', 'cosa'].forEach((campo) => expect(guardado, campo).not.toHaveProperty(campo));
+    expect(guardado.firmado).toBe(false); // lo decide el servidor
+    expect(guardado).toMatchObject({ id: 'c1', workerName: 'Carlos', type: 'entrada', note: 'ok' });
+  });
+
+  it('la hora se guarda siempre en ISO (UTC), aunque llegue con otra zona', async () => {
+    ClockEntry.create.mockImplementation(async (d) => d);
+    await fichar({ timestamp: '2026-09-19T10:00:00+02:00' });
+    expect(ClockEntry.create.mock.calls[0][0].timestamp).toBe('2026-09-19T08:00:00.000Z');
+  });
+
+  it('BUG evitado: datos mal formados dan 400 (la cola del móvil no los reintenta para siempre), no 500', async () => {
+    expect((await fichar({ workerName: { nombre: 'Carlos' } })).status).toBe(400);
+    expect((await fichar({ type: 5 })).status).toBe(400);
+    expect(ClockEntry.create).not.toHaveBeenCalled();
+    for (const nombre of ['ValidationError', 'CastError']) {
+      const error = new Error('mal'); error.name = nombre;
+      ClockEntry.create.mockRejectedValueOnce(error);
+      const res = await fichar({ id: `v-${nombre}` });
+      expect(res.status, nombre).toBe(400);
+      expect(res.body.error).not.toContain('mal'); // sin el texto interno de Mongoose
+    }
+  });
+
+  it('el admin conserva lo que ya podía: tarifa propia e isPayroll', async () => {
+    ClockEntry.create.mockImplementation(async (d) => d);
+    await request(buildApp()).post('/api/clock').set('Authorization', admin()).send({ ...base, rate: 15, isPayroll: true });
+    expect(ClockEntry.create.mock.calls[0][0]).toMatchObject({ rate: 15, isPayroll: true });
+  });
+});
+
+describe('POST /api/clock — reintento con id duplicado', () => {
+  const dup = () => { const e = new Error('E11000'); e.code = 11000; return e; };
+  const fichar = (extra) => request(buildApp()).post('/api/clock').send({ id: 'd1', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z', ...extra });
+
+  it('BUG evitado: con un id ajeno NO devuelve el fichaje de otra persona (nombre y tarifa), da 400', async () => {
+    ClockEntry.create.mockRejectedValueOnce(dup());
+    ClockEntry.findOne.mockResolvedValue({ id: 'd1', workerName: 'Sofía', rate: 12 });
+    const res = await fichar({ workerName: 'Carlos' });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).not.toContain('Sofía');
+  });
+
+  it('el reintento legítimo (mismo nombre, sin tildes ni mayúsculas) sigue dando 200', async () => {
+    ClockEntry.create.mockRejectedValueOnce(dup());
+    ClockEntry.findOne.mockResolvedValue({ id: 'd1', workerName: 'Sofía' });
+    expect((await fichar({ workerName: 'sofia' })).status).toBe(200);
+  });
+});
+
+describe('PUT /api/clock/:id (admin) — validado y sin campos intocables', () => {
+  const admin = () => `Bearer ${signToken({ role: 'admin', v: 1 })}`;
+  const editar = (cuerpo) => request(buildApp()).put('/api/clock/c1').set('Authorization', admin()).send(cuerpo);
+
+  it('quita lo que no se edita (id, _id, __v, createdAt, updatedAt y lo calculado) y valida al guardar', async () => {
+    ClockEntry.findOneAndUpdate.mockResolvedValue({ id: 'c1' });
+    const res = await editar({ id: 'otro', _id: 'x', __v: 3, createdAt: 'a', updatedAt: 'b', earnings: 50, durationHours: 9, rate: 14, note: 'corregido' });
+    expect(res.status).toBe(200);
+    const [filtro, cambios, opciones] = ClockEntry.findOneAndUpdate.mock.calls[0];
+    expect(filtro).toEqual({ id: 'c1' });
+    expect(cambios).toEqual({ rate: 14, note: 'corregido' });
+    expect(opciones).toEqual(expect.objectContaining({ new: true, runValidators: true }));
+  });
+
+  it('rechaza una tarifa fuera de rango, una hora ilegible y operadores de Mongo (400), y normaliza la hora a ISO', async () => {
+    expect((await editar({ rate: 5000 })).status).toBe(400);
+    expect((await editar({ timestamp: 'ayer' })).status).toBe(400);
+    expect((await editar({ $unset: { note: 1 } })).status).toBe(400);
+    expect((await editar({ 'taskRef.dayKey': 'x' })).status).toBe(400);
+    expect(ClockEntry.findOneAndUpdate).not.toHaveBeenCalled();
+    ClockEntry.findOneAndUpdate.mockResolvedValue({ id: 'c1' });
+    await editar({ timestamp: '2026-09-19T10:00:00+02:00' });
+    expect(ClockEntry.findOneAndUpdate.mock.calls[0][1].timestamp).toBe('2026-09-19T08:00:00.000Z');
+  });
+
+  it('el nombre sigue siendo un texto válido y `firmado` lo decide solo el servidor (ni el admin lo pone a mano)', async () => {
+    expect((await editar({ workerName: '' })).status).toBe(400);
+    expect((await editar({ workerName: { x: 1 } })).status).toBe(400);
+    ClockEntry.findOneAndUpdate.mockResolvedValue({ id: 'c1' });
+    await editar({ firmado: true, note: 'a' });
+    expect(ClockEntry.findOneAndUpdate.mock.calls[0][1]).toEqual({ note: 'a' });
+  });
+
+  it('un dato que Mongoose no acepta da 400, no 500; y un tipo inventado ni llega a Mongoose', async () => {
+    expect((await editar({ type: 'inventado' })).status).toBe(400);
+    expect(ClockEntry.findOneAndUpdate).not.toHaveBeenCalled();
+    const error = new Error('mal'); error.name = 'ValidationError';
+    ClockEntry.findOneAndUpdate.mockRejectedValueOnce(error);
+    expect((await editar({ note: 'nota' })).status).toBe(400);
+  });
+});
+
+describe('DELETE /api/clock/:id — el borrado libre de 15 min (sin sesión) exige que sea reciente en las dos cuentas', () => {
+  const borrar = (fichaje) => { ClockEntry.findOne.mockResolvedValue(fichaje); return request(buildApp()).delete('/api/clock/f1'); };
+
+  it('BUG evitado: un fichaje con la hora puesta 10 h por delante ya no se puede borrar sin sesión durante horas', async () => {
+    const res = await borrar({ id: 'f1', timestamp: '2026-09-19T20:00:00.000Z', createdAt: '2026-09-19T08:00:00.000Z' });
+    expect(res.status).toBe(401);
+    expect(ClockEntry.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('BUG evitado: uno atrasado que apunta el admin, o que llega tarde de la cola, NO se borra sin sesión aunque acabe de llegar', async () => {
+    expect((await borrar({ id: 'f1', timestamp: '2026-09-18T08:00:00.000Z', createdAt: '2026-09-19T09:55:00.000Z' })).status).toBe(401);
+    expect(ClockEntry.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('el recién fichado (llegó y su hora es de hace menos de 15 min) sí se borra; pasado ese tiempo, no', async () => {
+    expect((await borrar({ id: 'f1', timestamp: '2026-09-19T09:50:00.000Z', createdAt: '2026-09-19T09:55:00.000Z' })).status).toBe(200);
+    expect((await borrar({ id: 'f1', timestamp: '2026-09-19T09:58:00.000Z', createdAt: '2026-09-19T09:40:00.000Z' })).status).toBe(401);
+  });
+});
+
 describe('Sesión de admin anulada en las rutas abiertas de fichajes', () => {
   // Contraseña cambiada o «Cerrar todas las sesiones»: la base va por la versión 2.
   const anulada = () => `Bearer ${signToken({ role: 'admin', v: 1 })}`;

@@ -22,6 +22,30 @@ const limiteBorrar = limitePorIp({ max: 200, ventanaMs: DIEZ_MIN });
 const DIAS_ATRAS_MAX = 45;
 const HORAS_FUTURO_MAX = 12;
 
+// Lo único que se guarda de un fichaje que llega de fuera. Antes se copiaba el cuerpo
+// entero y un POST directo podía traer `deleted`, `status`, `createdAt`, `revisado`…
+const CAMPOS_FICHAJE = ['id', 'workerName', 'role', 'isPayroll', 'rate', 'type', 'timestamp', 'timeFormatted', 'dateFormatted', 'taskName', 'note', 'taskRef'];
+// El admin, al editar, puede además tocar `revisado`, `status` y `deleted`; nunca
+// el id ni lo calculado (`earnings`, `durationHours`) ni las marcas de Mongo.
+const CAMPOS_EDITABLES = [...CAMPOS_FICHAJE.filter(c => c !== 'id'), 'revisado', 'status', 'deleted']; // `firmado` lo pone solo el servidor
+const TIPOS_FICHAJE = ['entrada', 'salida', 'pausa_inicio', 'pausa_fin', 'fichaje'];
+const soloCampos = (cuerpo, permitidos) => Object.fromEntries(Object.entries(cuerpo || {}).filter(([campo]) => permitidos.includes(campo)));
+const hayClavesPeligrosas = (cuerpo) => Object.keys(cuerpo || {}).some((k) => k.includes('.') || k.startsWith('$'));
+// Borrado libre sin sesión (el trabajador se equivoca al fichar): solo un fichaje RECIÉN hecho,
+// o sea que llegó hace menos de 15 min (createdAt) Y su hora es de hace menos de 15 min. Con
+// solo la hora, uno puesto 12 h por delante se borraba durante horas; con solo la llegada, se
+// borraban los atrasados que apunta el admin y los que llegan tarde de la cola sin conexión.
+const VENTANA_BORRADO_MS = 15 * 60 * 1000;
+const esRecienFichado = (entry) => {
+  const ahora = Date.now();
+  const hora = new Date(entry.timestamp).getTime();
+  const llegada = new Date(entry.createdAt || entry.timestamp).getTime();
+  return ahora - hora <= VENTANA_BORRADO_MS && ahora - llegada <= VENTANA_BORRADO_MS;
+};
+
+// Un dato que Mongoose no acepta es un 400 (el móvil no lo reintenta), no un 500.
+const esErrorDeDatos = (error) => ['ValidationError', 'CastError'].includes(error?.name);
+
 // ¿Llega con el enlace personal de esa persona? (cabecera X-Enlace: el token del enlace
 // ?worker=…&t=…, cuyo `w` es el id de su ficha de Saldos: "Ana Gula" → ana-gula; las
 // fichas antiguas van sin el "-gula"). `exigido`: el admin ha activado que sea obligatorio.
@@ -75,6 +99,9 @@ const equipoGuardado = async () => (await rosterGuardado()).workers;
 // `admin`: llega con una sesión de admin vigente (esAdminVigente). `persona`: quien ficha,
 // de `equipo` (el guardado), si está.
 function motivoParaRechazar(datos, admin, equipo, persona) {
+  if (typeof datos.workerName !== 'string' || !datos.workerName.trim() || datos.workerName.length > 120) return 'workerName no es un nombre válido';
+  if (!TIPOS_FICHAJE.includes(datos.type)) return 'type no es un tipo de fichaje válido';
+  if (typeof datos.timestamp !== 'string') return 'timestamp no es una fecha válida';
   const momento = new Date(datos.timestamp).getTime();
   if (!datos.timestamp || Number.isNaN(momento)) return 'timestamp no es una fecha válida';
   if (admin) return null;
@@ -153,7 +180,7 @@ router.get('/', async (req, res) => {
 // POST /api/clock - Add new clock entry
 router.post('/', limiteFichar, async (req, res) => {
   try {
-    const newEntryData = { ...req.body };
+    const newEntryData = soloCampos(req.body, CAMPOS_FICHAJE);
     const sinBase = () => process.env.MONGODB_URI && mongoose.connection.readyState !== 1;
     const reintentar = () => res.status(503).json({ error: 'Base de datos no disponible, inténtalo en unos segundos' });
     const admin = await esAdminVigente(req);
@@ -162,6 +189,8 @@ router.post('/', limiteFichar, async (req, res) => {
     const persona = equipo.find(w => plano(w.name) === plano(newEntryData.workerName)) || null;
     const motivo = motivoParaRechazar(newEntryData, admin, equipo, persona);
     if (motivo) return res.status(400).json({ error: motivo });
+    // Siempre en ISO (UTC): se ordena y se filtra por texto (`hayTurnoAbierto`, ?desde=).
+    newEntryData.timestamp = new Date(newEntryData.timestamp).toISOString();
     if (!newEntryData.id) {
       newEntryData.id = crypto.randomUUID();
     }
@@ -226,8 +255,12 @@ router.post('/', limiteFichar, async (req, res) => {
     // funcionó como un fallo.
     if (error.code === 11000) {
       const existing = await ClockEntry.findOne({ id: req.body.id });
-      if (existing) return res.status(200).json(existing);
+      // Solo si es el MISMO fichaje que reintenta (misma persona): con un id ajeno no se
+      // devuelve el fichaje de otro (nombre y tarifa).
+      if (existing && plano(existing.workerName) === plano(req.body.workerName)) return res.status(200).json(existing);
+      if (existing) return res.status(400).json({ error: 'Ese identificador de fichaje ya está en uso' });
     }
+    if (esErrorDeDatos(error)) return res.status(400).json({ error: 'El fichaje trae datos que no se pueden guardar' });
     console.error('Error al registrar fichaje:', error);
     return res.status(500).json({ error: error.message || 'Error al guardar fichaje en base de datos' });
   }
@@ -237,10 +270,25 @@ router.post('/', limiteFichar, async (req, res) => {
 router.put('/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const updateData = req.body;
+    if (hayClavesPeligrosas(req.body)) return res.status(400).json({ error: 'El cuerpo trae claves no permitidas (con punto o $)' });
+    const updateData = soloCampos(req.body, CAMPOS_EDITABLES);
+    if (updateData.workerName !== undefined && (typeof updateData.workerName !== 'string' || !updateData.workerName.trim() || updateData.workerName.length > 120)) {
+      return res.status(400).json({ error: 'workerName no es un nombre válido' });
+    }
+    if (updateData.rate !== undefined) {
+      const rate = Number(updateData.rate);
+      if (!Number.isFinite(rate) || rate <= 0 || rate > 100) return res.status(400).json({ error: 'rate fuera de un rango razonable (0-100€/h)' });
+      updateData.rate = rate;
+    }
+    if (updateData.timestamp !== undefined) {
+      const momento = typeof updateData.timestamp === 'string' ? new Date(updateData.timestamp) : null;
+      if (!momento || Number.isNaN(momento.getTime())) return res.status(400).json({ error: 'timestamp no es una fecha válida' });
+      updateData.timestamp = momento.toISOString();
+    }
+    if (updateData.type !== undefined && !TIPOS_FICHAJE.includes(updateData.type)) return res.status(400).json({ error: 'type no es un tipo de fichaje válido' });
 
     if (mongoose.connection.readyState === 1) {
-      const updated = await ClockEntry.findOneAndUpdate({ id }, updateData, { new: true });
+      const updated = await ClockEntry.findOneAndUpdate({ id }, updateData, { new: true, runValidators: true });
       if (!updated) return res.status(404).json({ error: 'Fichaje no encontrado' });
       return res.json(updated);
     }
@@ -252,6 +300,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
     }
     return res.status(404).json({ error: 'Fichaje no encontrado en memoria' });
   } catch (error) {
+    if (esErrorDeDatos(error)) return res.status(400).json({ error: 'El fichaje trae datos que no se pueden guardar' });
     console.error('Error al actualizar fichaje:', error);
     return res.status(500).json({ error: error.message });
   }
@@ -269,9 +318,7 @@ router.delete('/:id', limiteBorrar, async (req, res) => {
       const entry = await ClockEntry.findOne({ id });
       if (!entry) return res.status(404).json({ error: 'Fichaje no encontrado' });
 
-      // Verificación de seguridad
-      const ageMs = Date.now() - new Date(entry.timestamp).getTime();
-      if (!isAdmin && ageMs > 15 * 60 * 1000) {
+      if (!isAdmin && !esRecienFichado(entry)) {
         return res.status(401).json({ error: 'No autorizado para borrar fichajes antiguos' });
       }
 
@@ -282,8 +329,7 @@ router.delete('/:id', limiteBorrar, async (req, res) => {
     const idx = memoryClockEntries.findIndex(e => e.id === id);
     if (idx !== -1) {
       const entry = memoryClockEntries[idx];
-      const ageMs = Date.now() - new Date(entry.timestamp).getTime();
-      if (!isAdmin && ageMs > 15 * 60 * 1000) {
+      if (!isAdmin && !esRecienFichado(entry)) {
         return res.status(401).json({ error: 'No autorizado para borrar fichajes antiguos' });
       }
       memoryClockEntries[idx] = conMarca({ ...entry, deleted: true });

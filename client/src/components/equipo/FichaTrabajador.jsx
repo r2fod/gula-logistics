@@ -6,7 +6,7 @@ import SelectorIcono from './SelectorIcono';
 import { gruposFijos, OPCIONES_DIA, restriccionesDeFormulario, textoGrupo, TIPOS_DISPONIBILIDAD } from '../../data/disponibilidad';
 import { aIso, fechaLocal } from '../../data/fechasSemana';
 import { formatearEuros } from '../../data/formatoFinanciero';
-import { fichajesACambiarDeTarifa, tarifaDe } from '../../data/tarifas';
+import { fichajesACambiarDeTarifa, tarifaDe, TARIFA_MAXIMA } from '../../data/tarifas';
 import { formatDayMonthShort } from '../../utils/dateUtils';
 import { useDialog } from '../../contexts/DialogContext';
 
@@ -65,7 +65,7 @@ export default function FichaTrabajador({ trabajador, onGuardar, onCerrar, ficha
     const nuevas = pendiente ? leerNueva() : [];
     if (!nuevas) return;
     const rate = Number(tarifa);
-    if (!(rate > 0)) { setMensaje({ tipo: 'error', texto: 'Pon la tarifa en euros por hora (por ejemplo, 12).' }); return; }
+    if (!(rate > 0 && rate <= TARIFA_MAXIMA)) { setMensaje({ tipo: 'error', texto: `Pon la tarifa en euros por hora, hasta ${TARIFA_MAXIMA} (por ejemplo, 12).` }); return; }
     const aCambiar = desde && onCambiarTarifa ? fichajesACambiarDeTarifa(fichajes, trabajador.name, desde, rate) : [];
     const cuantos = `${aCambiar.length} ${aCambiar.length === 1 ? 'fichaje' : 'fichajes'}`;
     if (aCambiar.length && !(await confirm(`Vas a poner a ${formatearEuros(rate)}/h ${cuantos} de ${trabajador.name} desde el ${formatDayMonthShort(fechaLocal(desde))}. Sus turnos de esos días se pagarán a esa tarifa.`, { type: 'warning', title: 'Cambiar fichajes ya hechos', confirmText: 'Cambiarlos' }))) return;

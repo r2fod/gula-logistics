@@ -170,5 +170,14 @@ describe('AdminClockEditModal', () => {
     rerender(<AdminClockEditModal {...props} isOpen entry={{ ...fichaje, id: 'f-2', taskName: 'Boda B - Descarga' }} />);
     expect(campo('Concepto / Tarea / Nota de Modificación')).toHaveValue('Boda B - Descarga');
   });
+
+  it('BUG evitado: con más de 100 €/h avisa y no manda el fichaje que el servidor rechazaría', () => {
+    const { onUpdateEntry, onClose } = pintar({ entry: fichaje });
+    fireEvent.change(campo('Tarifa Hora (€/h)'), { target: { value: '120' } });
+    fireEvent.click(screen.getByRole('button', { name: /Guardar/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('100');
+    expect(onUpdateEntry).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });
 

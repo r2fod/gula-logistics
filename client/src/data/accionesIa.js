@@ -8,7 +8,7 @@ import { pedirJsonAGemini } from './geminiScheduleService';
 import { fetchBalancesFromAPI, saveWorkerBalanceToAPI } from './apiService';
 import { festivoEn, festivosLocales } from './festivos';
 import { guardarFestivosLocales } from './festivosGuardados';
-import { fichajesACambiarDeTarifa, tarifaDe, tarifaEnFichaDeSaldos, transporteDia } from './tarifas';
+import { fichajesACambiarDeTarifa, tarifaDe, tarifaEnFichaDeSaldos, transporteDia, TARIFA_MAXIMA } from './tarifas';
 import { fichaDeSaldosNueva } from './saldosEquipo';
 import { saldoDeApuntes } from './conceptosSaldos';
 import { fichaDePersona, mismoNombre } from './nombresTrabajadores';
@@ -134,7 +134,7 @@ export function validarAccion(a = {}, { equipo = [], fichajes = [], festivos = f
     const tarifa = redondear(a.tarifa);
     const texto = `Tarifa de ${quien}: ${tarifa > 0 ? `${formatearEuros(tarifa)}/h` : '¿?'}`;
     if (!persona) return fallo(texto, 'No es nadie del equipo.');
-    if (!(tarifa > 0 && tarifa <= 100)) return fallo(texto, 'La tarifa tiene que estar entre 0 y 100 €/h.');
+    if (!(tarifa > 0 && tarifa <= TARIFA_MAXIMA)) return fallo(texto, `La tarifa tiene que estar entre 0 y ${TARIFA_MAXIMA} €/h.`);
     const desde = a.desde ? String(a.desde) : '';
     if (desde && (!fechaValida(desde) || desde > hoy)) return fallo(texto, 'El día «desde» no es válido (tiene que ser hoy o antes).');
     const antes = tarifaDe(persona);
