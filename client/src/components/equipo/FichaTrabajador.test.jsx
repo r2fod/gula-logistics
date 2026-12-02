@@ -158,6 +158,15 @@ describe('FichaTrabajador — grupos de días', () => {
       expect(onGuardar).not.toHaveBeenCalled();
     });
 
+    it('BUG evitado: más de 100 €/h no se guarda (el servidor rechaza los fichajes con esa tarifa)', async () => {
+      const { onGuardar, onCambiarTarifa } = pintar();
+      fireEvent.change(screen.getByLabelText('Tarifa por hora (€)'), { target: { value: '120' } });
+      fireEvent.click(screen.getByRole('button', { name: /Guardar ficha/ }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('100');
+      expect(onGuardar).not.toHaveBeenCalled();
+      expect(onCambiarTarifa).not.toHaveBeenCalled();
+    });
+
     it('sin acceso a los fichajes (onCambiarTarifa) no ofrece la fecha', () => {
       render(<FichaTrabajador trabajador={{ name: 'Luis', role: 'x' }} onGuardar={vi.fn()} onCerrar={() => {}} />);
       expect(screen.queryByLabelText('Cambiar fichajes desde')).toBeNull();

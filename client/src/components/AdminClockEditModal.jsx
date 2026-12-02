@@ -4,7 +4,7 @@ import Modal from './ui/Modal';
 import CabeceraModal from './ui/CabeceraModal';
 import { Campo, Input, Selector, AreaTexto } from './ui/Campo';
 import { crearFichaje } from '../data/fichajes';
-import { tarifaCorta, tarifaDe } from '../data/tarifas';
+import { tarifaCorta, tarifaDe, TARIFA_MAXIMA } from '../data/tarifas';
 import { valorDatetimeLocal } from '../utils/dateUtils';
 
 // Se monta de nuevo al abrir y con cada fichaje (`key`): el formulario sale de las
@@ -34,6 +34,7 @@ function FormularioFichaje({
   const [rate, setRate] = useState(() => entry?.rate || tarifaDe(workersList.find(w => w.name === workerName)));
   const [note, setNote] = useState(() => entry?.note || entry?.taskName || '');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [error, setError] = useState('');
 
   const handleWorkerChange = (e) => {
     const selectedName = e.target.value;
@@ -44,6 +45,7 @@ function FormularioFichaje({
 
   const handleSave = () => {
     if (!workerName || !dateTimeLocal) return;
+    if (Number(rate) > TARIFA_MAXIMA) { setError(`La tarifa no puede pasar de ${TARIFA_MAXIMA} €/h.`); return; }
 
     const dateObj = new Date(dateTimeLocal);
     const workerObj = workersList.find(w => w.name === workerName) || { role: 'Operativa', isPayroll: false };
@@ -132,7 +134,7 @@ function FormularioFichaje({
           </Campo>
 
           <Campo etiqueta="Tarifa Hora (€/h)">
-            <Input type="number" value={rate} onChange={(e) => setRate(e.target.value)} tamano="md" texto="ambar" />
+            <Input type="number" max={TARIFA_MAXIMA} value={rate} onChange={(e) => { setRate(e.target.value); setError(''); }} tamano="md" texto="ambar" />
           </Campo>
         </div>
 
@@ -153,6 +155,8 @@ function FormularioFichaje({
           />
         </Campo>
       </div>
+
+      {error && <p role="alert" className="mt-4 text-xs font-semibold text-rose-300">{error}</p>}
 
       {/* Action Buttons */}
       <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 mt-8">

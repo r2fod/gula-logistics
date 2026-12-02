@@ -8,6 +8,9 @@ import { tarifaDe } from './tarifasPorDefecto';
 // tarifasPorDefecto.js, sin dependencias, para que también las use shiftCalculations.
 export { tarifaDe, tarifaCorta, tarifaPorDefecto, transporteDia, sinTarifa } from './tarifasPorDefecto';
 
+// Lo más que admite el servidor en un fichaje (clock.routes.js), en €/h.
+export const TARIFA_MAXIMA = 100;
+
 // El acuerdo con el que nace la ficha de Saldos de alguien fuera de nómina: «Extra a X € /
 // hora (Por Defecto)»; sin tarifa en ninguna parte, lo dice (no se inventa una).
 export const textoAcuerdoExtra = (persona) => (tarifaDe(persona) > 0
