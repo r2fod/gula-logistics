@@ -43,6 +43,24 @@ beforeEach(() => {
 });
 
 describe('POST /api/logistics/weeks (reemplazo de documento completo)', () => {
+  it('BUG evitado: un payload con una semana nula o una clave que contamina objetos (__proto__) da 400 sin guardar ninguna (antes, 500 a mitad del bucle)', async () => {
+    const mala = await request(buildApp()).post('/api/logistics/weeks').set('Authorization', adminAuthHeader())
+      .send({ week_3: { weekId: 'week_3', name: 'Semana 3' }, week_4: null });
+    expect(mala.status).toBe(400);
+    const rara = await request(buildApp()).post('/api/logistics/weeks').set('Authorization', adminAuthHeader())
+      .send(JSON.parse('{"__proto__":{"name":"a"}}'));
+    expect(rara.status).toBeLessThan(500); // Express ya descarta `__proto__` al leer el JSON: queda sin semanas
+    expect(LogisticsWeek.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('BUG evitado: dos altas a la vez de la misma semana nueva dan 409 (antes, 500)', async () => {
+    LogisticsWeek.findOne.mockResolvedValue(null);
+    LogisticsWeek.findOneAndUpdate.mockRejectedValue(Object.assign(new Error('E11000 duplicate key'), { code: 11000 }));
+    const res = await request(buildApp()).post('/api/logistics/weeks').set('Authorization', adminAuthHeader())
+      .send({ week_9: { weekId: 'week_9', name: 'Semana 9', schedule: {} } });
+    expect(res.status).toBe(409);
+  });
+
   it('rechaza sin token de admin — antes de este fix cualquiera podía sobrescribir el planning', async () => {
     const app = buildApp();
     const res = await request(app)

@@ -21,6 +21,9 @@ const limiteBorrar = limitePorIp({ max: 200, ventanaMs: DIEZ_MIN });
 // con la hora mal). El admin sí puede apuntar fechas antiguas a mano.
 const DIAS_ATRAS_MAX = 45;
 const HORAS_FUTURO_MAX = 12;
+// Más de esto por delante de la hora del servidor (reloj del móvil algo desfasado) ya
+// cuenta como hora adelantada.
+const MARGEN_ADELANTO_MIN = 10;
 
 // Lo único que se guarda de un fichaje que llega de fuera. Antes se copiaba el cuerpo
 // entero y un POST directo podía traer `deleted`, `status`, `createdAt`, `revisado`…
@@ -213,6 +216,12 @@ router.post('/', limiteFichar, async (req, res) => {
       return res.status(401).json({ error: 'Para fichar usa tu enlace personal: pídeselo al administrador.', codigo: 'ENLACE_REQUERIDO' });
     }
     newEntryData.firmado = firma.firmado;
+    // La hora real de llegada la pone el servidor; el admin puede apuntar a mano otra.
+    if (!admin) {
+      const llegada = Date.now();
+      newEntryData.recibidoEn = new Date(llegada).toISOString();
+      newEntryData.horaAdelantada = new Date(newEntryData.timestamp).getTime() > llegada + MARGEN_ADELANTO_MIN * 60 * 1000;
+    }
     // rate SÍ es legítimo que lo mande el cliente (algunos fichajes usan
     // una tarifa distinta a la de por defecto, ver AdminClockEditModal),
     // pero acotado a un rango razonable — nunca 0, negativo, ni una
@@ -240,7 +249,7 @@ router.post('/', limiteFichar, async (req, res) => {
       return res.status(201).json(entryDoc);
     }
 
-    const enMemoria = conMarca(newEntryData);
+    const enMemoria = conMarca({ ...newEntryData, createdAt: new Date().toISOString() });
     memoryClockEntries.push(enMemoria);
     return res.status(201).json(enMemoria);
   } catch (error) {
@@ -255,16 +264,29 @@ router.post('/', limiteFichar, async (req, res) => {
     // funcionó como un fallo.
     if (error.code === 11000) {
       const existing = await ClockEntry.findOne({ id: req.body.id });
-      // Solo si es el MISMO fichaje que reintenta (misma persona): con un id ajeno no se
-      // devuelve el fichaje de otro (nombre y tarifa).
-      if (existing && plano(existing.workerName) === plano(req.body.workerName)) return res.status(200).json(existing);
-      if (existing) return res.status(400).json({ error: 'Ese identificador de fichaje ya está en uso' });
+      // Solo se devuelve entero si es de la misma persona (el reintento del móvil); si no, solo
+      // el id: con un id repetido no se puede leer el fichaje de otro saltándose la lectura.
+      if (existing) return res.status(200).json(plano(existing.workerName) === plano(req.body.workerName) ? existing : { id: existing.id });
     }
     if (esErrorDeDatos(error)) return res.status(400).json({ error: 'El fichaje trae datos que no se pueden guardar' });
     console.error('Error al registrar fichaje:', error);
     return res.status(500).json({ error: error.message || 'Error al guardar fichaje en base de datos' });
   }
 });
+
+// ¿Puede esta petición mandar a la papelera ese fichaje? null si sí, o el motivo.
+// Sin admin: solo en los primeros 15 min desde que LLEGÓ al servidor (createdAt; no
+// vale la hora que mande el móvil) y, si el fichaje va firmado con un enlace personal
+// (o el admin lo exige), solo con el enlace de esa misma persona.
+async function motivoParaNoBorrar(req, entry) {
+  if (!esRecienFichado(entry)) return { estado: 401, error: 'No autorizado para borrar fichajes antiguos' };
+  const { payload, exigido } = await enlaceDe(req);
+  if (entry.firmado || exigido) {
+    const equipo = await equipoGuardado();
+    if (!esSuEnlace(payload, entry.workerName, equipo)) return { estado: 403, error: 'Solo se puede borrar con el enlace personal de esa persona' };
+  }
+  return null;
+}
 
 // PUT /api/clock/:id - Update existing clock entry (Admin only)
 router.put('/:id', requireAdmin, async (req, res) => {
@@ -284,6 +306,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
       const momento = typeof updateData.timestamp === 'string' ? new Date(updateData.timestamp) : null;
       if (!momento || Number.isNaN(momento.getTime())) return res.status(400).json({ error: 'timestamp no es una fecha válida' });
       updateData.timestamp = momento.toISOString();
+      updateData.horaAdelantada = false; // corregir la hora quita la marca de «adelantada»
     }
     if (updateData.type !== undefined && !TIPOS_FICHAJE.includes(updateData.type)) return res.status(400).json({ error: 'type no es un tipo de fichaje válido' });
 
@@ -318,9 +341,8 @@ router.delete('/:id', limiteBorrar, async (req, res) => {
       const entry = await ClockEntry.findOne({ id });
       if (!entry) return res.status(404).json({ error: 'Fichaje no encontrado' });
 
-      if (!isAdmin && !esRecienFichado(entry)) {
-        return res.status(401).json({ error: 'No autorizado para borrar fichajes antiguos' });
-      }
+      const rechazo = isAdmin ? null : await motivoParaNoBorrar(req, entry);
+      if (rechazo) return res.status(rechazo.estado).json({ error: rechazo.error });
 
       await ClockEntry.findOneAndUpdate({ id }, { deleted: true });
       return res.json({ success: true, message: 'Fichaje movido a papelera en Mongo' });
@@ -329,9 +351,8 @@ router.delete('/:id', limiteBorrar, async (req, res) => {
     const idx = memoryClockEntries.findIndex(e => e.id === id);
     if (idx !== -1) {
       const entry = memoryClockEntries[idx];
-      if (!isAdmin && !esRecienFichado(entry)) {
-        return res.status(401).json({ error: 'No autorizado para borrar fichajes antiguos' });
-      }
+      const rechazo = isAdmin ? null : await motivoParaNoBorrar(req, entry);
+      if (rechazo) return res.status(rechazo.estado).json({ error: rechazo.error });
       memoryClockEntries[idx] = conMarca({ ...entry, deleted: true });
       return res.json({ success: true, message: 'Fichaje movido a papelera en local' });
     }

@@ -26,7 +26,7 @@ import { candidatosDePerfil, clasificarEquipo } from './equipoRoles';
 import { DIAS_SEMANA as DIAS, equipoParaReparto, LIMITES_POR_DEFECTO, restriccionesDelEquipo, restriccionQueBloquea } from './disponibilidad';
 import { plano } from '../utils/texto';
 import { nombreEnTexto } from './nombresTrabajadores';
-import { PREFIJO_ID, aIso, fechaLocal, formatearRango, sumarDias } from './fechasSemana';
+import { PREFIJO_ID, aIso, dentroDeDias, fechaLocal, formatearRango, sumarDias } from './fechasSemana';
 import { diaHabilCercano, festivoEn, festivosLocales } from './festivos';
 import { eventosParaAlquiler } from './recordatoriosAlquiler';
 import { esRecado, flotaSinRecados } from './flota';
@@ -360,7 +360,7 @@ export function generarBorrador({ inicio, apuntes = [], roster = [], plantilla =
     const dia = diaDeFecha(a.fecha);
     // Las descargas adelantadas son de bodas grandes: entre las bodas de los 3 días
     // siguientes se prefiere la más cercana con 100 pax o más; si no, la más cercana.
-    const cercanas = eventos.filter(e => e.tipo === 'boda' && e.fecha >= a.fecha && (fechaLocal(e.fecha) - fechaLocal(a.fecha)) <= 3 * 86400000);
+    const cercanas = eventos.filter(e => e.tipo === 'boda' && dentroDeDias(a.fecha, e.fecha, 3));
     const siguiente = cercanas.find(e => (e.pax || 0) >= 100) || cercanas[0];
     const detalle = a.titulo.replace(/^descarga\s*/i, '').trim();
     nueva({

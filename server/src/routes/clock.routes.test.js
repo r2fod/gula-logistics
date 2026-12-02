@@ -321,11 +321,12 @@ describe('POST /api/clock — reintento con id duplicado', () => {
   const dup = () => { const e = new Error('E11000'); e.code = 11000; return e; };
   const fichar = (extra) => request(buildApp()).post('/api/clock').send({ id: 'd1', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z', ...extra });
 
-  it('BUG evitado: con un id ajeno NO devuelve el fichaje de otra persona (nombre y tarifa), da 400', async () => {
+  it('BUG evitado: con un id ajeno NO devuelve el fichaje de otra persona (nombre y tarifa): responde solo el id', async () => {
     ClockEntry.create.mockRejectedValueOnce(dup());
     ClockEntry.findOne.mockResolvedValue({ id: 'd1', workerName: 'Sofía', rate: 12 });
     const res = await fichar({ workerName: 'Carlos' });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ id: 'd1' });
     expect(JSON.stringify(res.body)).not.toContain('Sofía');
   });
 
@@ -556,5 +557,103 @@ describe('GET /api/clock — sincronización por cambios y filtro por persona', 
 
     const futuro = new Date(Date.now() + 60 * 1000).toISOString();
     expect((await request(buildApp()).get(`/api/clock?desde=${futuro}&worker=Persona Memoria`)).body).toEqual([]);
+  });
+});
+
+describe('Fichajes: borrar, editar y guardar con lo mínimo necesario', () => {
+  const enlace = (w) => signToken({ role: 'trabajador', w, tv: 1 });
+  const admin = () => `Bearer ${signToken({ role: 'admin', v: 1 })}`;
+  const hace = (min) => new Date(Date.now() - min * 60 * 1000).toISOString();
+
+  it('BUG evitado: no se borra el fichaje firmado de otra persona; el suyo sí', async () => {
+    ClockEntry.findOne.mockResolvedValue({ id: 'f1', workerName: 'Carlos', firmado: true, createdAt: hace(2), timestamp: hace(2) });
+    const ajeno = await request(buildApp()).delete('/api/clock/f1').set('X-Enlace', enlace('sofía-gula'));
+    expect(ajeno.status).toBe(403);
+    const sinEnlace = await request(buildApp()).delete('/api/clock/f1');
+    expect(sinEnlace.status).toBe(403);
+    expect(ClockEntry.findOneAndUpdate).not.toHaveBeenCalled();
+    const suyo = await request(buildApp()).delete('/api/clock/f1').set('X-Enlace', enlace('carlos-gula'));
+    expect(suyo.status).toBe(200);
+  });
+
+  it('un fichaje antiguo sin firma sigue pudiendo borrarse en los primeros 15 min (compatibilidad)', async () => {
+    ClockEntry.findOne.mockResolvedValue({ id: 'f2', workerName: 'Carlos', createdAt: hace(3), timestamp: hace(3) });
+    expect((await request(buildApp()).delete('/api/clock/f2')).status).toBe(200);
+  });
+
+  it('BUG evitado: una hora futura mandada por el móvil no deja el fichaje borrable por cualquiera', async () => {
+    const futura = new Date(Date.now() + 10 * 3600 * 1000).toISOString();
+    ClockEntry.findOne.mockResolvedValue({ id: 'f3', workerName: 'Carlos', createdAt: hace(120), timestamp: futura });
+    const res = await request(buildApp()).delete('/api/clock/f3');
+    expect(res.status).toBe(401);
+    expect(ClockEntry.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('BUG evitado: el admin al editar no puede cambiar el id, ni colar operadores ni una tarifa absurda', async () => {
+    ClockEntry.findOneAndUpdate.mockResolvedValue({ id: 'f4' });
+    const res = await request(buildApp()).put('/api/clock/f4').set('Authorization', admin())
+      .send({ id: 'otro', workerName: 'Elena', rate: 12, note: 'ok' });
+    expect(res.status).toBe(200);
+    const [filtro, cambios] = ClockEntry.findOneAndUpdate.mock.calls[0];
+    expect(filtro).toEqual({ id: 'f4' });
+    expect(cambios).toEqual({ workerName: 'Elena', rate: 12, note: 'ok' }); // reasignar de persona sí vale
+    const operador = await request(buildApp()).put('/api/clock/f4').set('Authorization', admin()).send({ $set: { deleted: true } });
+    expect(operador.status).toBe(400); // un operador de Mongo en el cuerpo se rechaza, no se aplica
+    const absurda = await request(buildApp()).put('/api/clock/f4').set('Authorization', admin()).send({ rate: 1000 });
+    expect(absurda.status).toBe(400);
+  });
+
+  it('BUG evitado: al fichar no se cuelan deleted, createdAt ni status', async () => {
+    ClockEntry.create.mockImplementation(async (d) => d);
+    const res = await request(buildApp()).post('/api/clock')
+      .send({ id: 'p1', workerName: 'Carlos', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z', deleted: true, createdAt: '2030-01-01T00:00:00.000Z', status: 'x' });
+    expect(res.status).toBe(201);
+    expect(res.body.deleted).toBeUndefined();
+    expect(res.body.createdAt).toBeUndefined();
+    expect(res.body.status).toBeUndefined();
+  });
+
+  it('BUG evitado: el servidor anota cuándo llegó el fichaje y marca la hora adelantada (entrada «de antes de llegar»)', async () => {
+    ClockEntry.create.mockImplementation(async (d) => d);
+    const ahora = Date.now();
+    const adelantada = await request(buildApp()).post('/api/clock')
+      .send({ id: 'h1', workerName: 'Carlos', type: 'entrada', timestamp: new Date(ahora + 3 * 3600 * 1000).toISOString(), recibidoEn: '2020-01-01T00:00:00.000Z', horaAdelantada: false });
+    expect(adelantada.body.horaAdelantada).toBe(true);
+    expect(adelantada.body.recibidoEn).toBe(new Date(ahora).toISOString());
+    // Una de la cola sin conexión (atrasada) y una con el reloj algo desfasado no se marcan.
+    const atrasada = await request(buildApp()).post('/api/clock')
+      .send({ id: 'h2', workerName: 'Carlos', type: 'entrada', timestamp: new Date(ahora - 2 * 3600 * 1000).toISOString() });
+    expect(atrasada.body.horaAdelantada).toBe(false);
+    const desfase = await request(buildApp()).post('/api/clock')
+      .send({ id: 'h3', workerName: 'Carlos', type: 'entrada', timestamp: new Date(ahora + 5 * 60 * 1000).toISOString() });
+    expect(desfase.body.horaAdelantada).toBe(false);
+  });
+
+  it('BUG evitado: al corregir la hora el admin, el fichaje deja de estar marcado como adelantado; un timestamp no texto se rechaza', async () => {
+    ClockEntry.findOneAndUpdate.mockResolvedValue({ id: 'f5' });
+    await request(buildApp()).put('/api/clock/f5').set('Authorization', admin()).send({ timestamp: '2026-09-19T08:00:00.000Z' });
+    expect(ClockEntry.findOneAndUpdate.mock.calls[0][1]).toEqual({ timestamp: '2026-09-19T08:00:00.000Z', horaAdelantada: false });
+    const nulo = await request(buildApp()).put('/api/clock/f5').set('Authorization', admin()).send({ timestamp: null });
+    expect(nulo.status).toBe(400);
+  });
+
+  it('BUG evitado: un fichaje sin firma no se borra sin el enlace cuando el admin lo exige; el admin sí borra uno antiguo y firmado', async () => {
+    AdminConfig.findOne.mockResolvedValue({ tokenVersion: 1, trabajadoresVersion: 1, exigirEnlaceAlFichar: true });
+    ClockEntry.findOne.mockResolvedValue({ id: 'f6', workerName: 'Carlos', createdAt: hace(2), timestamp: hace(2) });
+    expect((await request(buildApp()).delete('/api/clock/f6')).status).toBe(403);
+    ClockEntry.findOne.mockResolvedValue({ id: 'f7', workerName: 'Carlos', firmado: true, createdAt: hace(600), timestamp: hace(600) });
+    expect((await request(buildApp()).delete('/api/clock/f7').set('Authorization', admin())).status).toBe(200);
+    AdminConfig.findOne.mockResolvedValue(null);
+  });
+
+  it('BUG evitado: repetir un id ya usado por otra persona no devuelve su fichaje; el reintento de la misma sí', async () => {
+    ClockEntry.create.mockRejectedValue(Object.assign(new Error('E11000'), { code: 11000 }));
+    ClockEntry.findOne.mockResolvedValue({ id: 'dup', workerName: 'Elena', rate: 11, timestamp: '2026-09-19T08:00:00.000Z' });
+    const dato = { id: 'dup', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z' };
+    const ajeno = await request(buildApp()).post('/api/clock').send({ ...dato, workerName: 'Carlos' });
+    expect(ajeno.status).toBe(200);
+    expect(ajeno.body).toEqual({ id: 'dup' });
+    const mismo = await request(buildApp()).post('/api/clock').send({ ...dato, workerName: 'Elena' });
+    expect(mismo.body.rate).toBe(11);
   });
 });
