@@ -149,6 +149,34 @@ describe('POST /api/clock', () => {
     expect(res.body.rate).toBe(14);
   });
 
+  it('BUG evitado: un taskRef incompleto no hace perder el fichaje: se guarda sin la referencia a la tarea', async () => {
+    ClockEntry.create.mockImplementation(async (data) => data);
+    TeamRoster.findOne.mockResolvedValue({ workers: [{ name: 'Elena', rate: 14 }] });
+    const res = await request(buildApp()).post('/api/clock')
+      .send({ id: '795', workerName: 'Elena', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z', taskRef: { dayKey: 'viernes' } });
+    expect(res.status).toBe(201);
+    expect(res.body.taskRef).toBeUndefined();
+  });
+
+  it('un taskRef completo se conserva tal cual', async () => {
+    ClockEntry.create.mockImplementation(async (data) => data);
+    TeamRoster.findOne.mockResolvedValue({ workers: [{ name: 'Elena', rate: 14 }] });
+    const taskRef = { dayKey: 'viernes', taskIndex: 2, weekId: 'week_1', taskId: 'v3', taskText: 'Carga' };
+    const res = await request(buildApp()).post('/api/clock')
+      .send({ id: '796', workerName: 'Elena', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z', taskRef });
+    expect(res.status).toBe(201);
+    expect(res.body.taskRef).toEqual(taskRef);
+  });
+
+  it('BUG evitado: una tarifa con muchos decimales se redondea a céntimos (admin)', async () => {
+    ClockEntry.create.mockImplementation(async (data) => data);
+    const res = await request(buildApp()).post('/api/clock')
+      .set('Authorization', `Bearer ${signToken({ role: 'admin', v: 1 })}`)
+      .send({ id: '797', workerName: 'Elena', type: 'entrada', timestamp: '2026-09-19T08:00:00.000Z', rate: 12.3456789 });
+    expect(res.status).toBe(201);
+    expect(res.body.rate).toBe(12.35);
+  });
+
   it('rechaza un rate negativo o cero', async () => {
     const app = buildApp();
     const res1 = await request(app).post('/api/clock').send({ id: '791', workerName: 'Carlos', type: 'salida', timestamp: 't', rate: -5 });

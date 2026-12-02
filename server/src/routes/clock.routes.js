@@ -47,6 +47,16 @@ const esRecienFichado = (entry) => {
 };
 
 // Un dato que Mongoose no acepta es un 400 (el móvil no lo reintenta), no un 500.
+// Una tarifa en €/h se guarda a céntimos: 12,3456789 pasa a 12,35.
+const aCentimos = (euros) => Math.round(euros * 100) / 100;
+
+// Referencia a la tarea del planning: solo vale completa (día + índice). Si llega a medias
+// se descarta en vez de rechazar el fichaje: la referencia solo sirve para marcar la tarea
+// como hecha al fichar la salida, y perder el fichaje por ella sería peor (cola offline).
+const taskRefValido = (ref) => ref && typeof ref === 'object'
+  && typeof ref.dayKey === 'string' && ref.dayKey.trim() !== ''
+  && Number.isInteger(ref.taskIndex) && ref.taskIndex >= 0;
+
 const esErrorDeDatos = (error) => ['ValidationError', 'CastError'].includes(error?.name);
 
 // ¿Llega con el enlace personal de esa persona? (cabecera X-Enlace: el token del enlace
@@ -244,8 +254,9 @@ router.post('/', limiteFichar, async (req, res) => {
       if (!Number.isFinite(rate) || rate <= 0 || rate > 100) {
         return res.status(400).json({ error: 'rate fuera de un rango razonable (0-100€/h)' });
       }
-      newEntryData.rate = rate;
+      newEntryData.rate = aCentimos(rate);
     }
+    if (newEntryData.taskRef !== undefined && !taskRefValido(newEntryData.taskRef)) delete newEntryData.taskRef;
     if (mongoose.connection.readyState === 1) {
       const entryDoc = await ClockEntry.create(newEntryData);
       return res.status(201).json(entryDoc);
@@ -302,7 +313,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
     if (updateData.rate !== undefined) {
       const rate = Number(updateData.rate);
       if (!Number.isFinite(rate) || rate <= 0 || rate > 100) return res.status(400).json({ error: 'rate fuera de un rango razonable (0-100€/h)' });
-      updateData.rate = rate;
+      updateData.rate = aCentimos(rate);
     }
     if (updateData.timestamp !== undefined) {
       const momento = typeof updateData.timestamp === 'string' ? new Date(updateData.timestamp) : null;
