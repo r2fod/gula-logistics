@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { Bell, Calendar, Car, Clock, Settings, Users, Zap } from 'lucide-react';
 import ClockInModal from './ClockInModal';
 import TaskFlowGraphView from './TaskFlowGraphView';
@@ -18,10 +18,13 @@ import {
   textoDePuerta, companerosDeTarea,
 } from '../data/agendaTrabajador';
 
+const RecogidasEnTurno = lazy(() => import('./recogidas/RecogidasEnTurno'));
+
 export default function WorkerView({
   workerName,
   workersList = [],
   activeWeekData = {},
+  activeWeekId,
   clockEntries = [],
   fichajesDeTodo = [],
   lecturaFichajes = null, // 'todos' | 'propios' | 'ninguna' (accesoAFichajes)
@@ -303,6 +306,13 @@ export default function WorkerView({
           onFicharLibre={() => abrirFichar(null, null)}
         />
       </div>
+
+      {activeWeekId && (
+        <Suspense fallback={null}>
+          <RecogidasEnTurno key={JSON.stringify([activeWeekId, currentWorkerObj.name])} weekId={activeWeekId}
+            trabajador={currentWorkerObj.name} turno={activeShift} ahora={currentTime} />
+        </Suspense>
+      )}
 
       {/* Compañeros de esta tarea — para saber a quién preguntar por si
           compartir coche a la misma sede a cargar/descargar */}

@@ -52,6 +52,7 @@ const TeamBalancesTab = lazy(PIEZAS.saldos);
 const FinancialSummaryTab = lazy(PIEZAS.resumen);
 const LogisticsTab = lazy(PIEZAS.flota);
 const ScheduleTab = lazy(PIEZAS.cuadrante);
+const RecogidasEnCuadrante = lazy(() => import('./recogidas/RecogidasEnCuadrante'));
 const FichajesTab = lazy(PIEZAS.fichajes);
 const TaskFlowGraphView = lazy(PIEZAS.grafo);
 const DisponibilidadSemana = lazy(PIEZAS.disponibilidad);
@@ -430,6 +431,10 @@ export default function PartnerDashboardView({
           equipo={workersList}
           onGuardar={(parcial) => actualizarSemana(activeWeekId, parcial, { optimista: false })}
         />
+      )}
+
+      {activeTab === 'schedule' && adminUnlocked && activeWeekId && !esBorrador(activeWeekData) && (
+        <RecogidasEnCuadrante key={activeWeekId} weekId={activeWeekId} semana={activeWeekData} equipo={workersList} />
       )}
 
       {activeTab === 'schedule' && (

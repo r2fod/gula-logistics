@@ -584,6 +584,7 @@ export default function App() {
           workerName={trabajadorActivo}
           workersList={workersList}
           activeWeekData={activeWeek}
+          activeWeekId={activeWeekId}
           clockEntries={currentWeekClockEntries}
           fichajesDeTodo={activeClockEntries}
           lecturaFichajes={lecturaFichajes}

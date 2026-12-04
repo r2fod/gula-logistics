@@ -27,6 +27,8 @@ Logística de eventos y catering (bodas, banquetes, corporativos) en la zona de 
 - Antes de regenerar un borrador desde el calendario se puede elegir el equipo. La vista muestra el pico simultáneo estimado de logística, la cobertura y una propuesta que se guarda al aplicar.
 - El asistente mantiene la conversación de la semana abierta. «Optimiza el reparto de la semana» calcula una propuesta según los cupos, los perfiles y la disponibilidad. Para una semana futura con varias preparaciones el miércoles, también prueba adelantar una a un martes libre en el Cuadrante si hay cobertura. Se pueden modificar sus asignaciones antes de guardar. Las propuestas quedan invalidadas si la semana cambia mientras se revisan.
 
+**Recogidas del evento.** En el Cuadrante, el admin crea una lista por evento y fecha, elige titular y suplente del visto bueno y asigna cada recogida. Desde su enlace personal, cada persona con turno abierto confirma las suyas o indica un problema. El titular o el suplente activado da el visto bueno desde su vista personal tras confirmar todas las imprescindibles. Los estados de recogida se guardan por separado del cuadrante y de los fichajes.
+
 ## Reglas de negocio (también en el generador y el prompt de Gemini)
 1. Los recados suelen llevar **una sola persona** y la recogida de un vehículo de alquiler se programa por la mañana. La recogida de un evento se dimensiona según su tipo y aforo.
 2. Descargar en un evento incluye **montaje de estructura** (cuenta en el tiempo).
