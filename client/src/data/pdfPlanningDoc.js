@@ -5,15 +5,15 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { plano } from '../utils/texto';
 
-const MARGEN = 12;
-const PIE = 16; // espacio reservado abajo para el pie de página
-const ANCHO_PAGINA = 210;
+export const MARGEN = 12;
+export const PIE = 16; // espacio reservado abajo para el pie de página
+export const ANCHO_PAGINA = 210;
 const ALTO_PAGINA = 297;
-const UTIL = ANCHO_PAGINA - MARGEN * 2;
+export const UTIL = ANCHO_PAGINA - MARGEN * 2;
 
-const TINTA = [30, 41, 59];
-const GRIS = [130, 138, 150];
-const AMBAR = [180, 83, 9];
+export const TINTA = [30, 41, 59];
+export const GRIS = [130, 138, 150];
+export const AMBAR = [180, 83, 9];
 const COLOR_DIA = [30, 41, 59];
 
 // Colores suaves por evento, por orden de aparición (si hay más eventos, se repiten).
@@ -95,12 +95,12 @@ function tablaDeDia(doc, dia, colorDe, startY) {
   };
 }
 
-function nuevoDoc() {
+export function nuevoDoc() {
   return new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
 }
 
 // Cabecera de sección (título y una raya fina); devuelve la y donde empieza lo siguiente.
-function titulo(doc, y, texto, color = TINTA) {
+export function titulo(doc, y, texto, color = TINTA) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(...color);
@@ -113,7 +113,7 @@ function titulo(doc, y, texto, color = TINTA) {
 }
 
 // Si lo que viene (`alto` mm) no cabe en lo que queda de la página, página nueva.
-function haySitio(doc, y, alto) {
+export function haySitio(doc, y, alto) {
   if (y + alto <= ALTO_PAGINA - PIE) return y;
   doc.addPage();
   return 14;
@@ -146,6 +146,21 @@ function dibujarDia(doc, dia, colorDe, y) {
 
   autoTable(doc, tablaDeDia(doc, dia, colorDe, y + 8));
   return doc.lastAutoTable.finalY + 6;
+}
+
+// Pie de cada página.
+export function piePaginas(doc) {
+  const paginas = doc.getNumberOfPages();
+  for (let i = 1; i <= paginas; i += 1) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...GRIS);
+    doc.setDrawColor(226, 232, 240);
+    doc.line(MARGEN, ALTO_PAGINA - 12, ANCHO_PAGINA - MARGEN, ALTO_PAGINA - 12);
+    doc.text('Gula Logística', MARGEN, ALTO_PAGINA - 8);
+    doc.text(`${i} / ${paginas}`, ANCHO_PAGINA - MARGEN, ALTO_PAGINA - 8, { align: 'right' });
+  }
 }
 
 // `modelo`: lo que devuelve datosDelPdf. → Blob application/pdf
@@ -236,18 +251,6 @@ export function pdfDelPlanning(modelo, { generado = new Date() } = {}) {
     });
   }
 
-  // Pie de cada página.
-  const paginas = doc.getNumberOfPages();
-  for (let i = 1; i <= paginas; i += 1) {
-    doc.setPage(i);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(...GRIS);
-    doc.setDrawColor(226, 232, 240);
-    doc.line(MARGEN, ALTO_PAGINA - 12, ANCHO_PAGINA - MARGEN, ALTO_PAGINA - 12);
-    doc.text('Gula Logística', MARGEN, ALTO_PAGINA - 8);
-    doc.text(`${i} / ${paginas}`, ANCHO_PAGINA - MARGEN, ALTO_PAGINA - 8, { align: 'right' });
-  }
-
+  piePaginas(doc);
   return doc.output('blob');
 }

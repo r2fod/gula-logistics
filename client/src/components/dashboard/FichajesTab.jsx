@@ -6,6 +6,7 @@ import GrupoDia from './fichajes/GrupoDia';
 import FilaFichaje, { PLANTILLA_FILA } from './fichajes/FilaFichaje';
 import Papelera from './fichajes/Papelera';
 import RevisionFichajes from './fichajes/RevisionFichajes';
+import ExportarFichajes from './fichajes/ExportarFichajes';
 import { revisarFichajes } from '../../data/revisionFichajes';
 import { pairShiftsFromEntries, isZombieShift } from '../../data/shiftCalculations';
 import { filtrarFichajes, agruparPorDia, turnosPorSalida, contarPorTipo, personasDe, hayFiltros, claveDia } from '../../data/fichajesAgrupados';
@@ -21,11 +22,14 @@ const MAX_RETRASO = 400; // las listas largas no se hacen esperar
 // fichajes por día (plegables), con cuánto duró y costó cada turno. Los datos
 // vienen ya filtrados/agrupados por data/fichajesAgrupados.js. `turnos`: los de estos
 // fichajes ya emparejados (pairShiftsFromEntries); sin ellos, se emparejan aquí.
+// `saldos` (fichas de Saldos, tal como llegan) y `semanas`: solo para exportar.
 export default function FichajesTab({
   clockEntries,
   turnos = null,
   adminUnlocked,
   workersList,
+  saldos = [],
+  semanas = {},
   handleOpenCreateEntry,
   handleOpenEditEntry,
   onDeleteClockEntry,
@@ -93,6 +97,13 @@ export default function FichajesTab({
             </p>
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+        {clockEntries.length > 0 && (
+          <ExportarFichajes
+            turnos={shifts} turnosAbiertos={activeShifts} fichas={saldos} equipo={workersList} semanas={semanas}
+            personaInicial={filtros.persona === 'todas' ? null : filtros.persona}
+          />
+        )}
         {adminUnlocked ? (
           <button
             type="button"
@@ -108,6 +119,7 @@ export default function FichajesTab({
             <span>Fichajes protegidos</span>
           </span>
         )}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">

@@ -29,6 +29,8 @@ Logística de eventos y catering (bodas, banquetes, corporativos) en la zona de 
 
 **Recogidas del evento.** En el Cuadrante, el admin crea una lista por evento y fecha, elige titular y suplente del visto bueno y asigna cada recogida. Desde su enlace personal, cada persona con turno abierto confirma las suyas o indica un problema. El titular o el suplente activado da el visto bueno desde su vista personal tras confirmar todas las imprescindibles. Los estados de recogida se guardan por separado del cuadrante y de los fichajes.
 
+**Exportar fichajes.** En «Fichajes» → «Exportar», el admin y las socias sacan en Excel (con gráficos que se actualizan) o PDF las horas y el dinero de todo el equipo o de una persona, por semana, mes, año o todo. «Neto del periodo» es solo lo de esas fechas; «Se debe a hoy» es el saldo completo, el mismo de Saldos. El turno abierto no cuenta (se avisa) y la nómina fija lleva horas, sin importe.
+
 ## Reglas de negocio (también en el generador y el prompt de Gemini)
 1. Los recados suelen llevar **una sola persona** y la recogida de un vehículo de alquiler se programa por la mañana. La recogida de un evento se dimensiona según su tipo y aforo.
 2. Descargar en un evento incluye **montaje de estructura** (cuenta en el tiempo).

@@ -354,6 +354,8 @@ export default function PartnerDashboardView({
           turnos={turnosEmparejados}
           adminUnlocked={adminUnlocked}
           workersList={workersList}
+          saldos={balancesData.workers || []}
+          semanas={allWeeks}
           handleOpenCreateEntry={handleOpenCreateEntry}
           handleOpenEditEntry={handleOpenEditEntry}
           onDeleteClockEntry={onDeleteClockEntry}
