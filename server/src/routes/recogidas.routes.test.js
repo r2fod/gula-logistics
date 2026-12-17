@@ -108,4 +108,54 @@ describe('Checklist de recogidas', () => {
     const r = await request(app).patch(ruta()).set('X-Enlace', enlace()).send({ accion: 'suplir', revision: 0, suplencia: true });
     expect(r.status).toBe(403);
   });
+
+  const marcar = (extra = {}) => request(app).patch(ruta()).set('X-Enlace', enlace()).send({ accion: 'marcar', revision: 0, itemId: 'caja', estado: 'recogido', ...extra });
+  const ultimoFichaje = (entrada) => ClockEntry.findOne.mockReturnValue({ sort: () => ({ lean: async () => entrada }) });
+
+  it('BUG evitado: pasada la medianoche se siguen marcando las recogidas del evento', async () => {
+    ultimoFichaje({ type: 'entrada', timestamp: '2026-12-04T16:00:00.000Z' });
+    vi.setSystemTime(new Date('2026-12-05T00:30:00Z')); // 01:30 en Madrid
+    expect((await marcar()).status).toBe(200);
+    vi.setSystemTime(new Date('2026-12-05T06:30:00Z')); // 07:30, mismo turno
+    expect((await marcar()).status).toBe(200);
+  });
+  it('de madrugada también quien entra a trabajar después de las 00:00', async () => {
+    ultimoFichaje({ type: 'entrada', timestamp: '2026-12-05T00:00:00.000Z' });
+    vi.setSystemTime(new Date('2026-12-05T02:00:00Z'));
+    expect((await marcar()).status).toBe(200);
+  });
+  it('al día siguiente no: ni con otro turno ni con una salida olvidada', async () => {
+    vi.setSystemTime(new Date('2026-12-05T11:00:00Z'));
+    ultimoFichaje({ type: 'entrada', timestamp: '2026-12-05T08:00:00.000Z' });
+    expect((await marcar()).status).toBe(403);
+    ultimoFichaje({ type: 'entrada', timestamp: '2026-12-04T16:00:00.000Z' }); // abierto 19 h
+    expect((await marcar()).status).toBe(403);
+  });
+  it('BUG evitado: lo marcado sin cobertura vale por la hora en que se marcó, aunque llegue al día siguiente', async () => {
+    ultimoFichaje({ type: 'entrada', timestamp: '2026-12-04T16:00:00.000Z' });
+    vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+    const r = await marcar({ marcadoEn: '2026-12-04T22:30:00.000Z' });
+    expect(r.status).toBe(200);
+    expect(ClockEntry.findOne.mock.calls[0][0].timestamp).toEqual({ $lte: '2026-12-04T22:30:00.000Z' });
+    expect(r.body.lista.items[0].confirmadoEn).toBe('2026-12-04T22:30:00.000Z');
+  });
+  it('SEGURIDAD: `marcadoEn` no sirve sin turno en ese momento, ni muy antiguo, ni ilegible', async () => {
+    ultimoFichaje({ type: 'salida', timestamp: '2026-12-04T08:00:00.000Z' });
+    expect((await marcar({ marcadoEn: '2026-12-04T09:00:00.000Z' })).status).toBe(403);
+    expect((await marcar({ marcadoEn: '2026-12-01T09:00:00.000Z' })).status).toBe(400);
+    expect((await marcar({ marcadoEn: 'ayer' })).status).toBe(400);
+    expect(Modelo.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+  it('administración corrige una recogida (vuelve a pendiente) o la quita; un trabajador, no', async () => {
+    const corregida = { texto: 'Cajas grandes', cantidad: '3', lugar: '', responsable: 'Eva', imprescindible: false };
+    const editar = { accion: 'editar', revision: 0, itemId: 'caja', item: corregida };
+    const r = await request(app).patch(ruta()).set('Authorization', admin()).send(editar);
+    expect(r.body.lista.items).toEqual([expect.objectContaining({ ...corregida, id: 'caja', estado: 'pendiente' })]);
+    expect((await request(app).patch(ruta()).set('Authorization', admin()).send({ ...editar, item: { ...corregida, texto: ' ' } })).status).toBe(400);
+    const quitada = await request(app).patch(ruta()).set('Authorization', admin()).send({ accion: 'quitar', revision: 0, itemId: 'caja' });
+    expect(quitada.body.lista.items).toEqual([]);
+    for (const accion of ['editar', 'quitar']) {
+      expect((await request(app).patch(ruta()).set('X-Enlace', enlace()).send({ ...editar, accion })).status).toBe(403);
+    }
+  });
 });

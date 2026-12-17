@@ -55,4 +55,19 @@ describe('Recogidas', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dar visto bueno' }));
     expect(mutar).toHaveBeenCalledWith(lista.id, { accion: 'aprobar' });
   });
+
+  it('administración corrige o quita una recogida mal apuntada', async () => {
+    const mutar = vi.fn().mockResolvedValue(true);
+    render(<GestionRecogidas listas={[{ ...lista, permisos: { gestionar: true } }]} mutar={mutar} equipo={[{ name: 'Ana' }, { name: 'Luis' }]} eventos={[{ evento: lista.evento, fecha: lista.fecha, asignados: ['Luis'] }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Editar Taxi de comida' }));
+    expect(screen.getByLabelText('Quién lo recoge')).toHaveValue('Ana'); // aunque ya no esté asignada
+    fireEvent.change(screen.getByLabelText('Qué hay que recoger'), { target: { value: 'Furgoneta de comida' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(mutar).toHaveBeenCalledWith(lista.id, {
+      accion: 'editar', itemId: 'taxi', item: { texto: 'Furgoneta de comida', cantidad: '1', lugar: 'Cocina', responsable: 'Ana', imprescindible: true },
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar Cajas térmicas' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Quitar' }));
+    await waitFor(() => expect(mutar).toHaveBeenCalledWith(lista.id, { accion: 'quitar', itemId: 'cajas' }));
+  });
 });
