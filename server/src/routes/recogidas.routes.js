@@ -11,7 +11,23 @@ import { plano } from '../utils/texto.js';
 
 const router = express.Router();
 const estados = new Set(['pendiente', 'recogido', 'problema']);
-const hoy = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const HORA = 60 * 60 * 1000;
+const formatoDia = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' });
+// Un evento acaba de madrugada: sus recogidas son del día en que empezó. Vale la fecha de
+// ese momento, la de 6 h antes (hasta las 06:00 aún es la noche del evento) y la del día en
+// que se entró a trabajar, si el turno no lleva más de 16 h abierto (sería una salida olvidada).
+const HORAS_MADRUGADA = 6;
+const HORAS_TURNO_OLVIDADO = 16;
+function diasDeTrabajo(momento, entrada) {
+  const inicio = new Date(entrada?.timestamp || NaN).getTime();
+  const instantes = [momento, momento - HORAS_MADRUGADA * HORA];
+  if (inicio <= momento && momento - inicio <= HORAS_TURNO_OLVIDADO * HORA) instantes.push(inicio);
+  return new Set(instantes.map(t => formatoDia.format(t)));
+}
+// Lo marcado sin cobertura llega con la hora a la que se marcó (`marcadoEn`): el permiso se
+// mira en ESE momento, no al recuperar la red (ya sin turno o al día siguiente). Como mucho
+// 48 h atrás y nunca en el futuro.
+const HORAS_COLA_MAX = 48;
 const texto = (valor, max = 180) => typeof valor === 'string' && valor.trim().length > 0 && valor.trim().length <= max;
 const opcional = (valor, max = 180) => valor === undefined || (typeof valor === 'string' && valor.length <= max);
 const conflicto = res => res.status(409).json({ error: 'La lista ha cambiado. Actualízala y revisa el cambio antes de repetirlo.' });
@@ -38,14 +54,22 @@ router.use(async (req, res, next) => {
     const admin = await esAdminVigente(req);
     const equipo = (await TeamRoster.findOne({ key: 'roster' }).lean())?.workers || [];
     const token = verifyToken(req.headers['x-enlace'] || null);
+    const ahora = Date.now();
+    let momento = ahora;
+    const enDiferido = req.method === 'PATCH' && req.body?.accion === 'marcar' && req.body.marcadoEn !== undefined;
+    if (enDiferido) {
+      momento = typeof req.body.marcadoEn === 'string' ? Math.min(Date.parse(req.body.marcadoEn), ahora) : NaN;
+      if (!(momento >= ahora - HORAS_COLA_MAX * HORA)) return res.status(400).json({ error: 'Esa confirmación es demasiado antigua. Avisa a administración para que la revise.' });
+    }
     let persona = null;
     if (token?.role === 'trabajador') {
       const config = await AdminConfig.findOne({ configKey: 'admin' });
       if (token.tv === (config?.trabajadoresVersion || 1)) persona = personaDelEnlace(token, equipo);
     }
     if (!admin && !persona) return res.status(401).json({ error: 'Abre tu enlace personal vigente o inicia sesión de administrador.' });
-    const ultimo = persona ? await ClockEntry.findOne({ workerName: persona, type: { $in: ['entrada', 'salida'] }, deleted: { $ne: true } }).sort({ timestamp: -1, createdAt: -1 }).lean() : null;
-    req.recogidas = { admin, persona, equipo, enTurno: ultimo?.type === 'entrada' };
+    const ultimo = persona ? await ClockEntry.findOne({ workerName: persona, type: { $in: ['entrada', 'salida'] }, deleted: { $ne: true }, ...(enDiferido ? { timestamp: { $lte: new Date(momento).toISOString() } } : {}) }).sort({ timestamp: -1, createdAt: -1 }).lean() : null;
+    const enTurno = ultimo?.type === 'entrada';
+    req.recogidas = { admin, persona, equipo, enTurno, momento, dias: diasDeTrabajo(momento, enTurno ? ultimo : null) };
     next();
   } catch {
     return res.status(503).json({ error: 'No se pudo verificar el acceso a las recogidas. Inténtalo de nuevo.' });
@@ -57,7 +81,7 @@ const puedeAprobar = (lista, persona) => !!persona && (lista.suplencia ? lista.s
 function presentar(lista, acceso) {
   const completa = acceso.admin || revisa(lista, acceso.persona);
   const items = completa ? lista.items : lista.items.filter(i => i.responsable === acceso.persona);
-  const marcar = items.filter(i => acceso.admin || (acceso.enTurno && lista.fecha === hoy() && i.responsable === acceso.persona)).map(i => i.id);
+  const marcar = items.filter(i => acceso.admin || (acceso.enTurno && acceso.dias.has(lista.fecha) && i.responsable === acceso.persona)).map(i => i.id);
   return {
     id: lista.id, weekId: lista.weekId, evento: lista.evento, fecha: lista.fecha,
     titular: lista.titular, suplente: lista.suplente, suplencia: lista.suplencia,
@@ -101,8 +125,8 @@ router.patch('/:id', async (req, res) => {
     const acceso = req.recogidas;
     const { accion, revision, itemId } = req.body;
     if (!texto(req.params.id, 400)) return res.status(400).json({ error: 'Identificador de lista no válido' });
-    if (!['crear', 'agregar', 'marcar', 'aprobar', 'suplir', 'reasignar'].includes(accion)) return res.status(400).json({ error: 'Acción de recogidas no válida' });
-    if (['crear', 'agregar', 'suplir', 'reasignar'].includes(accion) && !acceso.admin) return res.status(403).json({ error: 'Esta acción requiere administración.' });
+    if (!['crear', 'agregar', 'marcar', 'aprobar', 'suplir', 'reasignar', 'editar', 'quitar'].includes(accion)) return res.status(400).json({ error: 'Acción de recogidas no válida' });
+    if (['crear', 'agregar', 'suplir', 'reasignar', 'editar', 'quitar'].includes(accion) && !acceso.admin) return res.status(403).json({ error: 'Esta acción requiere administración.' });
     if (accion === 'crear') return await crear(req, res);
     const lista = await ChecklistRecogidas.findOne({ id: req.params.id }).lean();
     const visible = lista && (acceso.admin || revisa(lista, acceso.persona) || lista.items.some(i => i.responsable === acceso.persona));
@@ -112,29 +136,36 @@ router.patch('/:id', async (req, res) => {
     const cambios = { aprobacion: null };
     const personaExiste = nombre => acceso.equipo.some(p => p.name === nombre);
 
+    const datosValidos = i => i && texto(i.texto) && opcional(i.cantidad, 80) && opcional(i.lugar) && personaExiste(i.responsable) && typeof i.imprescindible === 'boolean';
+    const nueva = (id, i) => ({ id, texto: i.texto.trim(), cantidad: limpia(i.cantidad), lugar: limpia(i.lugar), responsable: i.responsable, imprescindible: i.imprescindible, estado: 'pendiente', nota: '', confirmadoPor: '', confirmadoEn: '' });
+
     if (accion === 'agregar') {
       const i = req.body.item;
-      if (!i || !texto(i.id, 80) || !/^[\w-]+$/.test(i.id) || !texto(i.texto) || !opcional(i.cantidad, 80) || !opcional(i.lugar) || !personaExiste(i.responsable) || typeof i.imprescindible !== 'boolean') {
+      if (!datosValidos(i) || !texto(i.id, 80) || !/^[\w-]+$/.test(i.id)) {
         return res.status(400).json({ error: 'Indica qué recoger, su responsable y si es imprescindible.' });
       }
       if (lista.items.some(t => t.id === i.id)) return conflicto(res);
       if (lista.items.length >= 100) return res.status(400).json({ error: 'La lista admite hasta 100 recogidas.' });
-      cambios.items = [...lista.items, { id: i.id, texto: i.texto.trim(), cantidad: limpia(i.cantidad), lugar: limpia(i.lugar), responsable: i.responsable, imprescindible: i.imprescindible, estado: 'pendiente', nota: '', confirmadoPor: '', confirmadoEn: '' }];
+      cambios.items = [...lista.items, nueva(i.id, i)];
     }
-    if (accion === 'marcar' || accion === 'reasignar') {
+    if (['marcar', 'reasignar', 'editar', 'quitar'].includes(accion)) {
       const item = lista.items.find(i => i.id === itemId);
       if (!item) return res.status(404).json({ error: 'Recogida no encontrada' });
       let actualizada;
       if (accion === 'marcar') {
-        if (!presentar(lista, acceso).permisos.marcar.includes(item.id)) return res.status(403).json({ error: 'Solo puedes confirmar tus recogidas durante tu turno y el día del evento.' });
+        if (!presentar(lista, acceso).permisos.marcar.includes(item.id)) return res.status(403).json({ error: 'Solo puedes confirmar tus recogidas durante tu turno, el día del evento o esa madrugada.' });
         const { estado, nota = '' } = req.body;
         if (!estados.has(estado) || !opcional(nota, 500) || (estado === 'problema' && !nota.trim())) return res.status(400).json({ error: 'Indica un estado válido y explica el problema si lo hay.' });
-        actualizada = { ...item, estado, nota: nota.trim(), confirmadoPor: acceso.persona || 'Administración', confirmadoEn: new Date().toISOString() };
-      } else {
+        actualizada = { ...item, estado, nota: nota.trim(), confirmadoPor: acceso.persona || 'Administración', confirmadoEn: new Date(acceso.momento).toISOString() };
+      } else if (accion === 'editar') {
+        // Corregida, hay que volver a confirmarla: lo confirmado era otra cosa.
+        if (!datosValidos(req.body.item)) return res.status(400).json({ error: 'Indica qué recoger, su responsable y si es imprescindible.' });
+        actualizada = nueva(item.id, req.body.item);
+      } else if (accion === 'reasignar') {
         if (!personaExiste(req.body.responsable)) return res.status(400).json({ error: 'El responsable debe estar en el equipo.' });
         actualizada = { ...item, responsable: req.body.responsable, estado: 'pendiente', nota: '', confirmadoPor: '', confirmadoEn: '' };
       }
-      cambios.items = lista.items.map(i => i.id === itemId ? actualizada : i);
+      cambios.items = accion === 'quitar' ? lista.items.filter(i => i.id !== itemId) : lista.items.map(i => i.id === itemId ? actualizada : i);
     }
     if (accion === 'suplir') {
       if (typeof req.body.suplencia !== 'boolean') return res.status(400).json({ error: 'Indica si se activa la suplencia.' });

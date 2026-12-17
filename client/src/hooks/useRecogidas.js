@@ -71,11 +71,17 @@ export function useRecogidas({ weekId, trabajador, activo = true }) {
                   error = 'Una recogida pendiente cambió. Revisa la lista y vuelve a confirmarla.';
                 }
               } else {
-                await pedir(`/${encodeURIComponent(p.id)}`, cabeceras(), { ...p.cambio, revision: lista.revision });
+                await pedir(`/${encodeURIComponent(p.id)}`, cabeceras(), { ...p.cambio, marcadoEn: p.marcadoEn, revision: lista.revision });
                 listas = await leer();
               }
               guardarLocal(cola, leerLocal(cola, []).filter(q => q.id !== p.id || q.cambio.itemId !== p.cambio.itemId));
             } catch (fallo) {
+              // Sin permiso todavía: puede faltar por llegar su fichaje, que también esperaba
+              // red. Se guarda y se reintenta; el servidor la rechaza a las 48 h.
+              if (fallo.estado === 403 && p.marcadoEn) {
+                error = 'Hay una recogida sin enviar: se reintentará al registrarse tu fichaje.';
+                continue;
+              }
               if (fallo.estado && fallo.estado < 500 && ![409, 429].includes(fallo.estado)) {
                 error = fallo.message;
                 guardarLocal(cola, leerLocal(cola, []).filter(q => q.id !== p.id || q.cambio.itemId !== p.cambio.itemId));
@@ -127,7 +133,7 @@ export function useRecogidas({ weekId, trabajador, activo = true }) {
       const item = lista?.items.find(i => i.id === cambio.itemId);
       if (clave && item && cambio.accion === 'marcar' && (!fallo.estado || fallo.estado >= 500 || fallo.estado === 429)) {
         const pendientes = leerLocal(cola, []).filter(p => p.id !== id || p.cambio.itemId !== item.id);
-        const guardado = guardarLocal(cola, [...pendientes, { id, cambio, estadoAnterior: item.estado, confirmadoEn: item.confirmadoEn }]);
+        const guardado = guardarLocal(cola, [...pendientes, { id, cambio, estadoAnterior: item.estado, confirmadoEn: item.confirmadoEn, marcadoEn: new Date().toISOString() }]);
         fijarEstado(previo => ({ ...previo, error: guardado ? '' : 'No se pudo guardar en este móvil. Reinténtalo con conexión.' }));
         return guardado;
       }

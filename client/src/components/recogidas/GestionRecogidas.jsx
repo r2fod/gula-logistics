@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { AlertTriangle, PackageCheck, Plus } from 'lucide-react';
+import { AlertTriangle, PackageCheck, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useDialog } from '../../contexts/DialogContext';
 import { plano } from '../../utils/texto';
 import Boton from '../ui/Boton';
 import { Campo, Input, Selector } from '../ui/Campo';
@@ -47,31 +48,34 @@ function CrearLista({ eventos, equipo, weekId, actuar, ocupado, responsables }) 
   </form>;
 }
 
-function AgregarRecogida({ asignados, actuar, cancelar, ocupado, sugerirTaxi }) {
-  const [nombre, setNombre] = useState('');
-  const [obligatoria, setObligatoria] = useState(false);
+// Alta de una recogida o, con `item`, su corrección.
+function FormularioRecogida({ item = null, asignados, actuar, cancelar, ocupado, sugerirTaxi = false }) {
+  const [nombre, setNombre] = useState(item?.texto || '');
+  const [obligatoria, setObligatoria] = useState(!!item?.imprescindible);
+  const personas = item && !asignados.includes(item.responsable) ? [item.responsable, ...asignados] : asignados;
   return <form className={formulario} onSubmit={async e => {
     e.preventDefault();
     const { texto, cantidad, lugar, responsable, imprescindible } = datosForm(e);
     if (!texto.trim()) return;
-    if (await actuar({ accion: 'agregar', item: { id: crypto.randomUUID(), texto: texto.trim(), cantidad: cantidad.trim(), lugar: lugar.trim(), responsable, imprescindible: !!imprescindible } }) !== false) cancelar();
+    const datos = { texto: texto.trim(), cantidad: cantidad.trim(), lugar: lugar.trim(), responsable, imprescindible: !!imprescindible };
+    if (await actuar(item ? { accion: 'editar', itemId: item.id, item: datos } : { accion: 'agregar', item: { id: crypto.randomUUID(), ...datos } }) !== false) cancelar();
   }}>
     {sugerirTaxi && <Boton className="min-h-11 w-fit sm:col-span-2" onClick={() => { setNombre('Taxi de comida'); setObligatoria(true); }}>Usar «Taxi de comida»</Boton>}
     <Campo etiqueta="Qué hay que recoger">
       <Input name="texto" value={nombre} onChange={e => setNombre(e.target.value)} required maxLength={120} className="w-full !text-base" />
     </Campo>
-    <Persona etiqueta="Quién lo recoge" name="responsable" opciones={asignados} />
+    <Persona etiqueta="Quién lo recoge" name="responsable" opciones={personas} valor={item?.responsable} />
     <Campo etiqueta="Cantidad (opcional)">
-      <Input name="cantidad" maxLength={40} className="w-full !text-base" />
+      <Input name="cantidad" defaultValue={item?.cantidad} maxLength={40} className="w-full !text-base" />
     </Campo>
     <Campo etiqueta="Lugar (opcional)">
-      <Input name="lugar" maxLength={120} className="w-full !text-base" />
+      <Input name="lugar" defaultValue={item?.lugar} maxLength={120} className="w-full !text-base" />
     </Campo>
     <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-bold text-amber-200 sm:col-span-2">
       <input type="checkbox" name="imprescindible" checked={obligatoria} onChange={e => setObligatoria(e.target.checked)} className="h-5 w-5 accent-amber-400" /> Imprescindible para el visto bueno
     </label>
     <div className="flex flex-wrap gap-2 sm:col-span-2">
-      <Boton tipo="submit" variante="primario" className="min-h-11" disabled={ocupado}>Guardar recogida</Boton>
+      <Boton tipo="submit" variante="primario" className="min-h-11" disabled={ocupado}>{item ? 'Guardar cambios' : 'Guardar recogida'}</Boton>
       <Boton className="min-h-11" disabled={ocupado} onClick={cancelar}>Cancelar</Boton>
     </div>
   </form>;
@@ -103,7 +107,12 @@ function InfoVistoBueno({ lista, faltan, ocupado, actuar }) {
 
 function ListaGestionada({ lista, asignados, ocupado, actuar }) {
   const [agregando, setAgregando] = useState(false);
-  const [reasignando, setReasignando] = useState(null);
+  const [editando, setEditando] = useState(null);
+  const { confirm } = useDialog();
+  const quitar = async (item) => {
+    const aviso = recogidaConfirmada(item) ? `\n\n${item.confirmadoPor} ya la confirmó: se pierde esa confirmación.` : '';
+    if (await confirm(`¿Quitar «${item.texto}» de ${item.responsable}?${aviso}`, { type: 'delete', title: 'Quitar recogida', confirmText: 'Quitar' })) actuar({ accion: 'quitar', itemId: item.id });
+  };
   const faltan = lista.items.filter(item => item.imprescindible && !recogidaConfirmada(item));
   const gestionar = lista.permisos?.gestionar;
   return <Tarjeta as="article" spotlight={false} className="min-w-0 space-y-3 p-3 sm:p-4">
@@ -121,7 +130,7 @@ function ListaGestionada({ lista, asignados, ocupado, actuar }) {
       <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
       <p className="min-w-0 break-words font-bold">{faltan.length === 1 ? 'Falta' : 'Faltan'} {faltan.map(item => item.texto).join(', ')}</p>
     </div>}
-    {agregando && <AgregarRecogida asignados={asignados} actuar={actuar} cancelar={() => setAgregando(false)} ocupado={ocupado}
+    {agregando && <FormularioRecogida asignados={asignados} actuar={actuar} cancelar={() => setAgregando(false)} ocupado={ocupado}
       sugerirTaxi={!lista.items.some(item => plano(item.texto) === 'taxi de comida')} />}
     {!lista.items.length && <p className="text-sm text-slate-300">Esta lista aún no tiene recogidas.</p>}
     <ul className="divide-y divide-slate-700">
@@ -132,18 +141,17 @@ function ListaGestionada({ lista, asignados, ocupado, actuar }) {
           <EstadoRecogida item={item} />
           {item.confirmadoPor && <p className="break-words text-xs text-slate-300">{item.confirmadoPor} · {horaDeMarca(item.confirmadoEn)}</p>}
         </div>
-        {gestionar && !recogidaConfirmada(item) && reasignando !== item.id && <Boton className="min-h-11 w-fit sm:col-span-3" disabled={ocupado} onClick={() => setReasignando(item.id)}>Reasignar</Boton>}
-        {gestionar && reasignando === item.id && <form className={`${formulario} sm:col-span-3`} onSubmit={async e => {
-          e.preventDefault();
-          const { responsable } = datosForm(e);
-          if (await actuar({ accion: 'reasignar', itemId: item.id, responsable }) !== false) setReasignando(null);
-        }}>
-          <Persona etiqueta="Nuevo responsable" name="responsable" opciones={asignados} valor={item.responsable} />
-          <div className="flex flex-wrap items-end gap-2">
-            <Boton tipo="submit" variante="primario" className="min-h-11" disabled={ocupado}>Guardar asignación</Boton>
-            <Boton className="min-h-11" disabled={ocupado} onClick={() => setReasignando(null)}>Cancelar</Boton>
-          </div>
-        </form>}
+        {gestionar && editando !== item.id && <div className="flex flex-wrap gap-2 sm:col-span-3">
+          {!recogidaConfirmada(item) && <Boton className="min-h-11" disabled={ocupado} aria-label={`Editar ${item.texto}`} onClick={() => setEditando(item.id)}>
+            <Pencil className="h-4 w-4" aria-hidden="true" /> Editar
+          </Boton>}
+          <Boton variante="fantasmaPeligro" className="min-h-11" disabled={ocupado} aria-label={`Quitar ${item.texto}`} onClick={() => quitar(item)}>
+            <Trash2 className="h-4 w-4" aria-hidden="true" /> Quitar
+          </Boton>
+        </div>}
+        {gestionar && editando === item.id && <div className="sm:col-span-3">
+          <FormularioRecogida item={item} asignados={asignados} actuar={actuar} cancelar={() => setEditando(null)} ocupado={ocupado} />
+        </div>}
       </li>)}
     </ul>
     <InfoVistoBueno lista={lista} faltan={faltan} ocupado={ocupado} actuar={actuar} />

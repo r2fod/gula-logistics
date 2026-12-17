@@ -49,6 +49,22 @@ describe('useRecogidas', () => {
     act(() => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => expect(result.current.listas[0].items[0]).toEqual(confirmada.items[0]));
     expect(peticion.mock.calls[3][1].headers['X-Enlace']).toBe('enlace-de-prueba');
-    expect(JSON.parse(peticion.mock.calls[3][1].body)).toMatchObject({ revision: 2, estado: 'recogido' });
+    expect(JSON.parse(peticion.mock.calls[3][1].body)).toMatchObject({ revision: 2, estado: 'recogido', marcadoEn: expect.any(String) });
+  });
+
+  it('BUG evitado: una marca en cola que el servidor aún no admite (falta su fichaje) no se pierde', async () => {
+    const rechazo = { ok: false, status: 403, json: async () => ({ error: 'Sin turno' }) };
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(respuesta({ listas: [lista] }))
+      .mockRejectedValueOnce(new TypeError('Sin conexión'))
+      .mockResolvedValueOnce(respuesta({ listas: [lista] }))
+      .mockResolvedValueOnce(rechazo));
+    const { result } = renderHook(() => useRecogidas({ weekId: 'w1', trabajador: 'Ana' }));
+    await waitFor(() => expect(result.current.listas).toHaveLength(1));
+    await act(async () => { await result.current.mutar('lista1', { accion: 'marcar', itemId: 'item1', estado: 'recogido' }); });
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(result.current.error).toMatch(/se reintentará/));
+    expect(result.current.listas[0].items[0].pendienteSync).toBe(true);
+    expect(JSON.parse(localStorage.getItem('gula_recogidas_v1:w1:Ana:cola'))).toHaveLength(1);
   });
 });
